@@ -11,7 +11,9 @@ env/
 # Build e empacotamento PyInstaller
 build/
 dist/
+dist_*/
 *.spec
+Teste/
 
 # Arquivos temporários, logs e relatórios gerados localmente
 *.tmp

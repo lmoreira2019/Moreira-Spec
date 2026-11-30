@@ -16,7 +16,7 @@ from typing import Sequence
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
-from config import APP_AUTHOR, APP_NAME, APP_VERSION, GITHUB_SHORT_URL
+from config import APP_AUTHOR, APP_NAME, APP_VERSION
 from hardware import HardwareSpecs
 
 
@@ -176,7 +176,7 @@ class MoreiraSpecPDF(FPDF):
         self.line(14, self.get_y() - 1, 196, self.get_y() - 1)
         self.set_text_color(*COLOR_TEXT_MUTED)
         self.set_font(self.font_family_name, "", 7.8)
-        creditos = f"Gerado por {APP_NAME} v{APP_VERSION} | Criado por {APP_AUTHOR} | {GITHUB_SHORT_URL}"
+        creditos = f"Gerado por {APP_NAME} v{APP_VERSION} | Criado por {APP_AUTHOR}"
         self.cell(154, 7, self.safe_text(creditos))
         self.cell(
             0, 7,
@@ -337,16 +337,23 @@ def exportar_relatorio_pdf(specs: HardwareSpecs, caminho_arquivo: str) -> str:
     pdf.alias_nb_pages()
     pdf.add_page()
 
-    # 1. Resumo Geral
-    pdf.add_section_title("1. Resumo do Sistema")
-    pdf.add_kv_table(list(specs.resumo.items()))
+    # 1. Resumo Geral & Equipamento
+    pdf.add_section_title("1. Resumo e Identificação do Equipamento")
+    eq = specs.equipamento
+    resumo_rows = list(specs.resumo.items())
+    if eq.get("Número de Série (Service Tag)") and eq.get("Número de Série (Service Tag)") != "Não disponível":
+        resumo_rows.append(("Número de Série (Service Tag)", str(eq["Número de Série (Service Tag)"])))
+    batt = eq.get("Bateria") or {}
+    if batt.get("Presente"):
+        resumo_rows.append(("Bateria", f"{batt.get('Nível', 'N/A')} — {batt.get('Status', '')} | Saúde: {batt.get('Saúde Estimada', 'N/A')}"))
+    pdf.add_kv_table(resumo_rows)
 
     # 2. Processador (CPU)
-    pdf.add_section_title("2. Processador (CPU)")
+    pdf.add_section_title("2. Processador (CPU) e Geração")
     cpu_rows = [
         (k, f"{v:.1f}%" if k == "Uso Atual" and isinstance(v, (int, float)) else str(v))
         for k, v in specs.cpu.items()
-        if k != "Temperatura C"
+        if k not in ("Temperatura C", "Faixa Idade")
     ]
     pdf.add_kv_table(cpu_rows)
 
@@ -355,30 +362,39 @@ def exportar_relatorio_pdf(specs: HardwareSpecs, caminho_arquivo: str) -> str:
     mb_bios_rows = list(specs.placa_mae.items()) + list(specs.bios.items())
     pdf.add_kv_table(mb_bios_rows)
 
-    # 4. Memória RAM
-    pdf.add_section_title("4. Memória RAM")
+    # 4. Memória RAM e Perfil
+    pdf.add_section_title("4. Perfil de Memória RAM")
+    p_ram = specs.ram_perfil
     ram_summary_rows = [
         ("Total Instalado", str(specs.ram.get("Total Instalado", "N/A"))),
         ("Em Uso", str(specs.ram.get("Em Uso", "N/A"))),
         ("Disponível", str(specs.ram.get("Disponível", "N/A"))),
+        (
+            "Slots (Total / Ocup. / Livres)",
+            f"{p_ram.get('Slots Totais', 'N/A')} / {p_ram.get('Slots Ocupados', 'N/A')} / {p_ram.get('Slots Livres', 'N/A')}",
+        ),
+        ("Capacidade Máxima", str(p_ram.get("Capacidade Máxima", "N/A"))),
+        ("Tipo / Formato", f"{p_ram.get('Tipo Principal', 'N/A')} — {p_ram.get('Formato', 'N/A')}"),
+        ("Configuração de Canal", str(p_ram.get("Canal", "N/A"))),
+        ("Velocidade Atual / Nominal", f"{p_ram.get('Velocidade Atual', 'N/A')} / {p_ram.get('Velocidade Nominal', 'N/A')}"),
     ]
     pdf.add_kv_table(ram_summary_rows)
 
     if specs.ram_modulos:
         pdf.add_data_table(
-            headers=["Slot", "Capacidade", "Tipo", "Velocidade", "Fabricante", "Part Number"],
+            headers=["Slot", "Capacidade", "Tipo", "Formato", "Velocidade", "Fabricante"],
             rows=[
                 [
                     m.get("Slot", "N/A"),
                     m.get("Capacidade", "N/A"),
                     m.get("Tipo", "N/A"),
+                    m.get("Formato", "N/A"),
                     m.get("Velocidade", "N/A"),
                     m.get("Fabricante", "N/A"),
-                    m.get("Part Number", "N/A"),
                 ]
                 for m in specs.ram_modulos
             ],
-            col_widths=[26, 24, 22, 26, 38, 46],
+            col_widths=[26, 22, 20, 34, 24, 56],
             subtitle="Módulos Físicos Instalados",
         )
 
@@ -409,18 +425,17 @@ def exportar_relatorio_pdf(specs: HardwareSpecs, caminho_arquivo: str) -> str:
             return saude
 
         pdf.add_data_table(
-            headers=["Modelo do Disco Físico", "Tamanho", "Interface", "Tipo de Mídia", "Saúde / S.M.A.R.T."],
+            headers=["Modelo do Disco Físico", "Tipo", "Tamanho", "Saúde / S.M.A.R.T."],
             rows=[
                 [
                     d.get("Modelo", "N/A"),
+                    d.get("Tipo Disco", "N/A"),
                     d.get("Tamanho", "N/A"),
-                    d.get("Interface", "N/A"),
-                    d.get("Tipo de Mídia", "N/A"),
                     _format_disk_health_pdf(d),
                 ]
                 for d in specs.discos_fisicos
             ],
-            col_widths=[60, 24, 20, 28, 50],
+            col_widths=[70, 28, 26, 58],
             subtitle="Discos Físicos e Saúde",
         )
 
@@ -444,7 +459,25 @@ def exportar_relatorio_pdf(specs: HardwareSpecs, caminho_arquivo: str) -> str:
     # 7. Sistema
     pdf.add_section_title("7. Sistema Operacional")
     sys_rows = [(k, v) for k, v in specs.sistema.items() if k != "Endereço IP Local"]
+    sys_rows.append(("Status de Reinicialização", str(specs.reinicializacao.get("badge", "OK"))))
+    if (specs.suporte_so or {}).get("eh_win10"):
+        sys_rows.append(("Alerta de Segurança SO", str(specs.suporte_so.get("mensagem", ""))))
     pdf.add_kv_table(sys_rows)
+
+    # 8. Diagnóstico & Sugestões de Upgrade
+    pdf.add_section_title("8. Diagnóstico e Sugestões de Upgrade")
+    pdf.add_data_table(
+        headers=["Prioridade", "Categoria", "Recomendação e Detalhes"],
+        rows=[
+            [
+                s.get("prioridade", "INFO"),
+                s.get("categoria", ""),
+                f"{s.get('titulo', '')} — {s.get('detalhe', '')}",
+            ]
+            for s in specs.sugestoes_upgrade
+        ],
+        col_widths=[24, 34, 124],
+    )
 
     pdf.output(caminho_arquivo)
     return caminho_arquivo

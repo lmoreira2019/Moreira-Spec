@@ -4,4 +4,5 @@ psutil>=5.9.8
 wmi>=1.5.1
 pywin32>=306
 fpdf2>=2.7.9
+openpyxl>=3.1.2
 pyinstaller>=6.10.0

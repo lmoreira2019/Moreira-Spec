@@ -23,10 +23,10 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
+from config import SCHEMA_VERSION
 from hardware import HardwareSpecs, coletar_especificacoes
 
 TASK_NAME = "MoreiraSpec_ColetaDiaria"
-SCHEMA_VERSION = "1.1"
 
 RESERVED_WINDOWS_NAMES = {
     "CON", "PRN", "AUX", "NUL",
@@ -91,14 +91,20 @@ def get_config_path() -> str:
 
 
 def load_schedule_config() -> dict[str, Any]:
-    """Carrega configuração salva de coleta diária com valores padrão seguros."""
+    """Carrega configuração salva de coleta diária e etiquetas de inventário."""
     defaults = {
         "pasta": get_default_inventory_dir(),
         "horario": "09:00",
         "formato_json": True,
         "formato_csv": True,
+        "formato_xlsx": True,
+        "formato_txt": False,
         "formato_pdf": False,
         "retencao_dias": 30,
+        "cliente": "",
+        "setor": "",
+        "patrimonio": "",
+        "responsavel": "",
     }
     cfg_path = get_config_path()
     if not os.path.isfile(cfg_path):
@@ -164,6 +170,15 @@ def detectar_alertas(specs: HardwareSpecs, snapshot_anterior: dict[str, Any] | N
     ram_pct = float(specs.ram.get("Percentual", 0.0) or 0.0)
     if ram_pct >= 92.0:
         alertas.append(f"Uso de RAM crítico ({ram_pct:.1f}%)")
+
+    # 4b. Alerta de máquina ligada há muito tempo (>= 3 dias)
+    if (specs.reinicializacao or {}).get("recomendado"):
+        alertas.append(str(specs.reinicializacao.get("badge", "Recomendado reiniciar a máquina")))
+
+    # 4c. Alerta de Segurança: Windows 10 (Fim de Suporte)
+    sup_so = specs.suporte_so or {}
+    if sup_so.get("eh_win10") and sup_so.get("nivel") == "critico":
+        alertas.append(str(sup_so.get("badge", "Windows 10 — Fim de Suporte (Risco de Segurança)")))
 
     # 5. Detecção de alterações de hardware comparando com coleta anterior
     if isinstance(snapshot_anterior, dict):
@@ -317,10 +332,11 @@ def executar_coleta_inventario(
     specs: HardwareSpecs | None = None,
     formatos: set[str] | None = None,
     retencao_dias: int = 30,
+    inventario_meta: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """
     Executa a coleta de inventário e grava os relatórios solicitados na pasta de destino.
-    Seguro para rodar em modo silencioso (CLI) ou a partir da interface gráfica.
+    Suporta: json, csv, xlsx (Excel consolidado), txt e pdf.
     """
     pasta = validate_output_dir(pasta_destino)
     os.makedirs(pasta, exist_ok=True)
@@ -334,6 +350,7 @@ def executar_coleta_inventario(
     if specs is None:
         specs = coletar_especificacoes()
 
+    meta = inventario_meta or {}
     host_safe = sanitize_identifier(specs.hostname, fallback="PC")
     data_tag = datetime.now().strftime("%Y-%m-%d")
     latest_json_path = os.path.join(pasta, f"{host_safe}_ultimo.json")
@@ -353,6 +370,7 @@ def executar_coleta_inventario(
         "schema_version": SCHEMA_VERSION,
         "coletado_em": specs.coletado_em,
         "hostname": specs.hostname,
+        "inventario": meta,
         "alertas": alertas,
         "specs": asdict(specs),
     }
@@ -372,8 +390,19 @@ def executar_coleta_inventario(
         _append_daily_history_csv(hist_csv, row)
         arquivos_gerados.extend([atual_csv, hist_csv])
 
+    if "xlsx" in fmts:
+        from exporters import consolidar_excel_inventario
+        xlsx_path = os.path.join(pasta, "inventario_consolidado.xlsx")
+        consolidar_excel_inventario(specs, xlsx_path, meta)
+        arquivos_gerados.append(xlsx_path)
+
+    if "txt" in fmts:
+        from exporters import exportar_txt_relatorio
+        txt_path = os.path.join(historico_dir, f"MoreiraSpec_{host_safe}_{data_tag}.txt")
+        exportar_txt_relatorio(specs, txt_path, meta)
+        arquivos_gerados.append(txt_path)
+
     if "pdf" in fmts:
-        # Importação tardia do fpdf2 para manter o modo CLI/JSON/CSV ultraleve
         from pdf_exporter import exportar_relatorio_pdf
         pdf_path = os.path.join(historico_dir, f"MoreiraSpec_{host_safe}_{data_tag}.pdf")
         exportar_relatorio_pdf(specs, pdf_path)
@@ -394,7 +423,7 @@ def executar_coleta_inventario(
 def _build_scheduled_command(pasta: str, formatos: set[str], retencao_dias: int) -> str:
     """Monta a linha de comando segura que o Agendador de Tarefas executará diariamente."""
     pasta_norm = validate_output_dir(pasta)
-    fmt_arg = ",".join(sorted(f for f in formatos if f in {"json", "csv", "pdf"})) or "json,csv"
+    fmt_arg = ",".join(sorted(f for f in formatos if f in {"json", "csv", "xlsx", "txt", "pdf"})) or "json,csv"
     ret_arg = max(0, min(3650, int(retencao_dias)))
 
     if getattr(sys, "frozen", False):
@@ -471,14 +500,18 @@ def ativar_agendamento_diario(
             "/F",
         ])
         if res.returncode == 0:
-            save_schedule_config({
+            cfg = load_schedule_config()
+            cfg.update({
                 "pasta": pasta_ok,
                 "horario": hora_ok,
                 "formato_json": "json" in formatos,
                 "formato_csv": "csv" in formatos,
+                "formato_xlsx": "xlsx" in formatos,
+                "formato_txt": "txt" in formatos,
                 "formato_pdf": "pdf" in formatos,
                 "retencao_dias": max(0, min(3650, int(retencao_dias))),
             })
+            save_schedule_config(cfg)
             return True, f"Coleta diária agendada para todos os dias às {hora_ok} em:\n{pasta_ok}"
         err = (res.stderr or res.stdout or "Erro desconhecido").strip()
         return False, f"Falha ao criar agendamento no Windows:\n{err}"

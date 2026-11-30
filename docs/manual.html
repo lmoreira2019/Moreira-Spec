@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manual Oficial — Moreira Spec v2.0.0</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #162032;
+      --border: #334155;
+      --primary: #38bdf8;
+      --action: #8b5cf6;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      min-height: 100vh;
+    }
+
+    aside {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 28px 20px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+    }
+
+    .brand {
+      margin-bottom: 22px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand h1 {
+      font-size: 1.25rem;
+      color: var(--primary);
+      letter-spacing: 0.4px;
+    }
+
+    .brand span {
+      display: inline-block;
+      margin-top: 4px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    nav a {
+      display: block;
+      padding: 9px 12px;
+      margin-bottom: 4px;
+      border-radius: 8px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.92rem;
+      font-weight: 600;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    nav a:hover {
+      background: #25344b;
+      color: var(--primary);
+    }
+
+    main {
+      max-width: 980px;
+      padding: 36px 44px 64px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      border-radius: 14px;
+      padding: 28px 30px;
+      margin-bottom: 28px;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--primary);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 999px;
+      padding: 3px 12px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .hero h2 { font-size: 1.85rem; margin-bottom: 8px; }
+    .hero p { color: var(--muted); font-size: 1rem; }
+
+    section {
+      margin-bottom: 34px;
+      scroll-margin-top: 20px;
+    }
+
+    h3.sec-title {
+      font-size: 1.3rem;
+      color: var(--primary);
+      margin-bottom: 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 14px;
+    }
+
+    .card h4 {
+      font-size: 1.05rem;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+
+    .card p, .card li {
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    ul, ol { padding-left: 20px; margin-top: 8px; }
+    li { margin-bottom: 6px; }
+
+    .tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      margin-right: 6px;
+    }
+    .tag-ok { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+    .tag-warn { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    .tag-danger { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+    .tag-info { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+
+    pre {
+      background: #0b1222;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.88rem;
+      color: #7dd3fc;
+      margin-top: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    th, td {
+      padding: 11px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.92rem;
+    }
+
+    th {
+      background: var(--surface-alt);
+      color: var(--primary);
+      font-weight: 700;
+    }
+
+    td { color: var(--muted); }
+    td strong { color: var(--text); }
+
+    .callout {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--warning);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-top: 12px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    footer {
+      margin-top: 40px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.86rem;
+      text-align: center;
+    }
+
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      main { padding: 24px 18px 48px; }
+    }
+
+    @media print {
+      body { background: #fff; color: #0f172a; }
+      aside { display: none; }
+      .layout { grid-template-columns: 1fr; }
+      .card, .hero, table, pre { background: #fff; color: #0f172a; border-color: #cbd5e1; }
+      .card p, .card li, td, .hero p { color: #334155; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside>
+      <div class="brand">
+        <h1>MOREIRA SPEC</h1>
+        <span>Manual Oficial • Versão 2.0.0</span>
+      </div>
+      <nav>
+        <a href="#visao-geral">1. Visão Geral</a>
+        <a href="#cenarios">2. Como Usar em Cada Situação</a>
+        <a href="#modulos">3. Módulos e Diagnóstico</a>
+        <a href="#exportacao">4. Exportação de Relatórios</a>
+        <a href="#cli">5. Coleta Silenciosa (TI / Rede)</a>
+        <a href="#permissoes">6. Permissões e Segurança</a>
+        <a href="#atualizacoes">7. Atualizações</a>
+      </nav>
+    </aside>
+
+    <main>
+      <div class="hero" id="visao-geral">
+        <span class="badge">PORTÁTIL • WINDOWS 10 / 11 • SEM INSTALAÇÃO</span>
+        <h2>Moreira Spec — Documentação Oficial</h2>
+        <p>
+          Aplicativo portátil para diagnóstico completo de hardware, levantamento de inventário corporativo,
+          análise de perfil de memória, geração do processador, recomendações automáticas de upgrade e
+          monitoramento de saúde de discos.
+        </p>
+      </div>
+
+      <section id="cenarios">
+        <h3 class="sec-title">2. Como Usar em Cada Situação</h3>
+        <div class="grid-3">
+          <div class="card">
+            <h4>Atendimento Avulso (Cliente)</h4>
+            <p>Para inspecionar um computador ou notebook rapidamente durante um suporte:</p>
+            <ol>
+              <li>Execute o <strong>MoreiraSpec.exe</strong>.</li>
+              <li>Confira o <strong>Resumo</strong> e a aba <strong>Diagnóstico &amp; Upgrades</strong>.</li>
+              <li>Clique em <strong>Copiar WhatsApp</strong> no topo ou exporte em <strong>PDF / Excel / TXT</strong> na aba <strong>Inventário &amp; Coleta (TI)</strong>.</li>
+            </ol>
+          </div>
+
+          <div class="card">
+            <h4>Inventário em Campo / Pendrive</h4>
+            <p>Para levantar máquinas alugadas ou ir de PC em PC consolidando tudo em uma planilha:</p>
+            <ol>
+              <li>Abra a aba <strong>Inventário &amp; Coleta (TI)</strong>.</li>
+              <li>Preencha <em>Cliente, Setor, Patrimônio</em> e <em>Responsável</em> (opcional).</li>
+              <li>Clique em <strong>"Adicionar ao Excel Consolidado (.xlsx)"</strong> apontando para o arquivo no pendrive.</li>
+            </ol>
+          </div>
+
+          <div class="card">
+            <h4>Parque Interno (Coleta Diária)</h4>
+            <p>Para monitorar dezenas de computadores automaticamente dentro da empresa:</p>
+            <ol>
+              <li>Informe a pasta de rede (ex.: <code>\\SERVIDOR\Inventario</code>).</li>
+              <li>Escolha o horário e clique em <strong>Ativar Coleta Diária</strong>.</li>
+              <li>Ou implante via GPO/Intune usando o <strong>Modo Silencioso</strong>.</li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <section id="modulos">
+        <h3 class="sec-title">3. Módulos de Diagnóstico e Leitura</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Aba / Módulo</th>
+              <th>O que é analisado</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Resumo</strong></td>
+              <td>Identificação <strong>Notebook vs. Desktop vs. All-in-One</strong>, Service Tag, saúde da bateria, carga em tempo real e banner de alerta se a máquina precisar ser reiniciada.</td>
+            </tr>
+            <tr>
+              <td><strong>Diagnóstico &amp; Upgrades</strong></td>
+              <td>Motor inteligente com prioridades (<span class="tag tag-danger">ALTA</span> <span class="tag tag-warn">MÉDIA</span> <span class="tag tag-info">BAIXA</span>): troca de HD mecânico por SSD, expansão de RAM com base nos slots livres, espaço crítico em disco, temperatura, bateria e <strong>aviso de reinicialização</strong> (≥ 3 dias / ≥ 7 dias ligado).</td>
+            </tr>
+            <tr>
+              <td><strong>Processador (CPU)</strong></td>
+              <td>Modelo, fabricante, <strong>geração exata</strong> (Intel 1ª–14ª / Core Ultra / Série N e AMD Ryzen), compatibilidade com Windows 11, núcleos/threads, frequências, uso e temperatura ACPI/WMI.</td>
+            </tr>
+            <tr>
+              <td><strong>Placa-Mãe &amp; BIOS</strong></td>
+              <td>Fabricante, modelo, versão comercial do equipamento, Service Tag e versão/data da BIOS.</td>
+            </tr>
+            <tr>
+              <td><strong>Memória RAM</strong></td>
+              <td><strong>Perfil completo:</strong> slots totais, ocupados e livres, capacidade máxima, formato (<strong>SODIMM</strong> / <strong>DIMM</strong>), configuração (<strong>Single / Dual Channel</strong>), alerta de clock abaixo do nominal e lista de cada pente físico.</td>
+            </tr>
+            <tr>
+              <td><strong>Placa de Vídeo (GPU)</strong></td>
+              <td>Todas as GPUs detectadas, memória VRAM dedicada real (leitura 64-bit pelo Registro do Windows) e versão do driver.</td>
+            </tr>
+            <tr>
+              <td><strong>Armazenamento</strong></td>
+              <td>Distinção automática entre <strong>SSD NVMe</strong>, <strong>SSD SATA</strong> e <strong>HD Mecânico (HDD)</strong>, badges de saúde S.M.A.R.T. (<span class="tag tag-ok">Saudável / OK</span> <span class="tag tag-warn">Atenção</span>) e uso por partição.</td>
+            </tr>
+            <tr>
+              <td><strong>Sistema</strong></td>
+              <td>Edição e build do Windows, usuário logado, domínio/grupo e tempo ligado (uptime).</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="exportacao">
+        <h3 class="sec-title">4. Exportação de Relatórios</h3>
+        <div class="card">
+          <ul>
+            <li><strong>Excel Consolidado (<code>.xlsx</code>):</strong> mantém 1 linha atualizada por computador com filtros, cabeçalho congelado e resumo de upgrades.</li>
+            <li><strong>Excel Individual (<code>.xlsx</code>):</strong> gera pasta de trabalho com 3 abas (<em>Resumo e Inventário</em>, <em>Memória, GPU e Discos</em> e <em>Diagnóstico e Upgrades</em>).</li>
+            <li><strong>PDF Profissional (<code>.pdf</code>):</strong> laudo completo pronto para envio ou impressão.</li>
+            <li><strong>Texto (<code>.txt</code>):</strong> relatório leve ideal para sistemas de chamados (GLPI, Milvus, e-mail).</li>
+            <li><strong>WhatsApp:</strong> copia resumo formatado com negrito (<code>*texto*</code>) direto para a área de transferência.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="cli">
+        <h3 class="sec-title">5. Coleta Silenciosa para TI (Linha de Comando)</h3>
+        <div class="card">
+          <p>
+            O modo <code>--coleta-silenciosa</code> executa sem carregar nenhuma biblioteca gráfica, consumindo o mínimo de memória RAM e CPU.
+            Ideal para <strong>Agendador de Tarefas</strong>, <strong>GPO</strong> ou <strong>Microsoft Intune</strong>:
+          </p>
+          <pre>MoreiraSpec.exe --coleta-silenciosa --pasta "\\SERVIDOR\InventarioTI" --formato json,xlsx,csv --retencao 30</pre>
+          <p style="margin-top: 10px;">Parâmetros opcionais adicionais: <code>--cliente "Nome"</code>, <code>--setor "TI"</code> e <code>--patrimonio "PAT-001"</code>.</p>
+        </div>
+      </section>
+
+      <section id="permissoes">
+        <h3 class="sec-title">6. Permissões e Segurança</h3>
+        <div class="card">
+          <ul>
+            <li><strong>Executar como Administrador:</strong> não é obrigatório para abrir o programa, porém libera leitura completa de sensores térmicos ACPI e status S.M.A.R.T. avançado (<code>root\wmi</code>) em alguns equipamentos.</li>
+            <li><strong>Proteção de Planilhas:</strong> todos os valores exportados em CSV e Excel passam por sanitização contra <em>Formula Injection</em> e gravação atômica para evitar arquivos corrompidos.</li>
+          </ul>
+          <div class="callout">
+            <strong>Sobre avisos do Windows SmartScreen:</strong> em versões portáteis independentes sem certificado comercial de assinatura digital, o Windows pode solicitar confirmação na primeira execução.
+          </div>
+        </div>
+      </section>
+
+      <section id="atualizacoes">
+        <h3 class="sec-title">7. Atualizações</h3>
+        <div class="card">
+          <p>
+            Clique no botão <strong>"Verificar Atualizações"</strong> no rodapé da barra lateral do aplicativo.
+            Quando uma nova versão estiver disponível, o próprio aplicativo fará a verificação em segundo plano e permitirá baixar o novo executável diretamente.
+          </p>
+        </div>
+      </section>
+
+      <footer>
+        Moreira Spec v2.0.0 — Desenvolvido por <strong>Lucas Ramos Moreira</strong> •
+        WhatsApp: <a href="https://wa.me/5531994961568" style="color: #38bdf8; text-decoration: none;">(31) 99496-1568</a> • Licença MIT
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

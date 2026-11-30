@@ -1,11 +1,12 @@
 """
-main.py - Ponto de entrada e interface gráfica principal do Moreira Spec.
+main.py - Ponto de entrada e interface gráfica principal do Moreira Spec V2.
 
 Suporta dois modos de execução:
 1. Modo Silencioso / CLI (--coleta-silenciosa): não carrega Tkinter/CustomTkinter/Pillow,
    consumindo o mínimo de CPU e RAM para coletas diárias agendadas em parques de máquinas.
-2. Modo Desktop (GUI CustomTkinter): visual Dark Mode moderno, temas personalizáveis,
-   coleta assíncrona, botão Copiar WhatsApp, exportação PDF sob demanda e aba de Coleta Diária (TI).
+2. Modo Desktop (GUI CustomTkinter): visual Dark Mode moderno, diagnóstico e sugestões de
+   upgrade, perfil completo de memória, geração do processador, identificação Notebook/Desktop,
+   alerta de reinicialização, exportação PDF / Excel (.xlsx) / TXT / WhatsApp e Inventário TI.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from config import (
     APP_AUTHOR,
     APP_NAME,
     APP_VERSION,
+    APP_WHATSAPP_URL,
     GITHUB_LATEST_RELEASE_API,
     GITHUB_RELEASES_URL,
     GITHUB_REPO_URL,
@@ -36,7 +38,7 @@ def _run_silent_cli(argv: list[str]) -> int:
     """
     Executa coleta silenciosa sem carregar bibliotecas gráficas (baixo uso de RAM/CPU).
     Exemplo:
-      MoreiraSpec.exe --coleta-silenciosa --pasta "\\\\SERVIDOR\\Inventario" --formato json,csv --retencao 30
+      MoreiraSpec.exe --coleta-silenciosa --pasta "\\\\SERVIDOR\\Inventario" --formato json,csv,xlsx --retencao 30
     """
     from inventory import (
         executar_coleta_inventario,
@@ -46,29 +48,45 @@ def _run_silent_cli(argv: list[str]) -> int:
 
     cfg = load_schedule_config()
     default_formats = ",".join(
-        fmt for fmt, key in (("json", "formato_json"), ("csv", "formato_csv"), ("pdf", "formato_pdf"))
+        fmt for fmt, key in (
+            ("json", "formato_json"),
+            ("csv", "formato_csv"),
+            ("xlsx", "formato_xlsx"),
+            ("txt", "formato_txt"),
+            ("pdf", "formato_pdf"),
+        )
         if cfg.get(key)
-    ) or "json,csv"
+    ) or "json,csv,xlsx"
 
     parser = argparse.ArgumentParser(
         prog="MoreiraSpec",
-        description="Moreira Spec - Coleta silenciosa de inventário de hardware.",
+        description="Moreira Spec V2 - Coleta silenciosa de inventário de hardware.",
     )
     parser.add_argument("--coleta-silenciosa", action="store_true", help="Executa sem interface gráfica.")
     parser.add_argument("--pasta", default=cfg.get("pasta") or get_default_inventory_dir(), help="Pasta de destino (local ou UNC).")
-    parser.add_argument("--formato", default=default_formats, help="Formatos separados por vírgula: json,csv,pdf.")
+    parser.add_argument("--formato", default=default_formats, help="Formatos: json,csv,xlsx,txt,pdf.")
     parser.add_argument("--retencao", type=int, default=int(cfg.get("retencao_dias", 30)), help="Dias para manter snapshots antigos.")
+    parser.add_argument("--cliente", default=cfg.get("cliente", ""), help="Nome do cliente/empresa (opcional).")
+    parser.add_argument("--setor", default=cfg.get("setor", ""), help="Setor/localização (opcional).")
+    parser.add_argument("--patrimonio", default=cfg.get("patrimonio", ""), help="Etiqueta de patrimônio (opcional).")
 
     args = parser.parse_args(argv)
     formatos = {f.strip().lower() for f in args.formato.split(",") if f.strip()}
+    meta = {
+        "cliente": args.cliente,
+        "setor": args.setor,
+        "patrimonio": args.patrimonio,
+        "responsavel": cfg.get("responsavel", ""),
+    }
     try:
         resultado = executar_coleta_inventario(
             pasta_destino=args.pasta,
             formatos=formatos,
             retencao_dias=max(0, args.retencao),
+            inventario_meta=meta,
         )
         print(
-            f"[MoreiraSpec] Coleta concluída ({resultado['hostname']}) em {resultado['pasta']} | "
+            f"[MoreiraSpec v{APP_VERSION}] Coleta concluída ({resultado['hostname']}) em {resultado['pasta']} | "
             f"Arquivos: {len(resultado['arquivos'])} | Alertas: {len(resultado['alertas'])}"
         )
         return 0
@@ -77,18 +95,19 @@ def _run_silent_cli(argv: list[str]) -> int:
         return 1
 
 
-# Intercepta modo CLI silencioso ANTES de importar bibliotecas gráficas (CTk/Tk/PIL/FPDF)
+# Intercepta modo CLI silencioso ANTES de importar bibliotecas gráficas (CTk/Tk/PIL/FPDF/OpenPyXL)
 if __name__ == "__main__" and ("--coleta-silenciosa" in sys.argv or "-h" in sys.argv or "--help" in sys.argv):
     raise SystemExit(_run_silent_cli(sys.argv[1:]))
 
 
-from tkinter import Toplevel, filedialog, messagebox  # noqa: E402
-import tkinter as tk  # noqa: E402
+from tkinter import filedialog, messagebox  # noqa: E402
 import customtkinter as ctk  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from hardware import (  # noqa: E402
     HardwareSpecs,
+    avaliar_checklist_diagnostico,
+    avaliar_reinicializacao,
     coletar_especificacoes,
     formatar_resumo_whatsapp,
     get_live_metrics,
@@ -117,20 +136,18 @@ def _configure_windows_app_id() -> None:
     """Define AppUserModelID no Windows para exibir o ícone personalizado na barra de tarefas."""
     if sys.platform == "win32":
         try:
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MoreiraSpec.Hardware.1.0")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MoreiraSpec.Hardware.2.0")
         except Exception:
             pass
 
 
 def _parse_version_tuple(version_str: str) -> tuple[int, ...]:
-    """Extrai tupla numérica de uma tag de versão (ex: 'v1.2.3' -> (1, 2, 3))."""
     cleaned = (version_str or "").strip().lstrip("vV")
     nums = [int(part) for part in re.findall(r"\d+", cleaned)]
     return tuple(nums) if nums else (0,)
 
 
 def _is_newer_version(latest: str, current: str) -> bool:
-    """Compara versões semânticas de forma segura."""
     t_latest = list(_parse_version_tuple(latest))
     t_current = list(_parse_version_tuple(current))
     max_len = max(len(t_latest), len(t_current))
@@ -141,8 +158,8 @@ def _is_newer_version(latest: str, current: str) -> bool:
 
 def verificar_atualizacao_github(current_version: str = APP_VERSION, timeout: int = 6) -> dict[str, Any]:
     """
-    Consulta a API pública de releases do GitHub de forma segura (somente HTTPS).
-    Nunca lança exceções para a interface; retorna dicionário de status estruturado.
+    Consulta silenciosamente a API de releases para checar novas versões
+    e localizar o download direto do executável (sem expor GitHub ao usuário).
     """
     req = urllib.request.Request(
         GITHUB_LATEST_RELEASE_API,
@@ -171,26 +188,32 @@ def verificar_atualizacao_github(current_version: str = APP_VERSION, timeout: in
     if not tag:
         return {"status": "no_release"}
 
-    release_url = str(payload.get("html_url") or "").strip()
-    if not release_url.startswith(GITHUB_REPO_URL):
-        release_url = GITHUB_RELEASES_URL
+    download_url = ""
+    for asset in payload.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name") or "").lower()
+        b_url = str(asset.get("browser_download_url") or "").strip()
+        if name.endswith(".exe") and b_url.startswith(GITHUB_REPO_URL):
+            download_url = b_url
+            break
 
     if _is_newer_version(tag, current_version):
         return {
             "status": "update_available",
             "latest_version": tag.lstrip("vV"),
             "tag": tag,
-            "url": release_url,
+            "download_url": download_url,
         }
     return {
         "status": "up_to_date",
         "latest_version": tag.lstrip("vV"),
         "tag": tag,
-        "url": release_url,
+        "download_url": download_url,
     }
 
 
-# Paletas de cores disponíveis (Moreira Dark é o padrão solicitado)
+# Paletas de cores disponíveis
 THEMES: dict[str, dict[str, str]] = {
     "Moreira Dark (Padrão)": {
         "mode": "dark",
@@ -272,101 +295,28 @@ THEMES: dict[str, dict[str, str]] = {
 
 NAV_ITEMS: list[tuple[str, str, str]] = [
     ("resumo", "◈", "Resumo"),
+    ("diagnostico", "★", "Diagnóstico & Upgrades"),
     ("cpu", "▣", "Processador (CPU)"),
     ("placa_mae", "▤", "Placa-Mãe & BIOS"),
     ("ram", "▥", "Memória RAM"),
     ("gpu", "◈", "Placa de Vídeo (GPU)"),
     ("armazenamento", "◫", "Armazenamento"),
     ("sistema", "◎", "Sistema"),
-    ("rede", "◌", "Rede"),
-    ("coleta_diaria", "⏱", "Coleta Diária (TI)"),
+    ("inventario", "⏱", "Inventário & Coleta (TI)"),
 ]
 
-DISABLED_SECTIONS: dict[str, str] = {
-    "rede": "Em desenvolvimento",
-}
-
 SECTION_SUBTITLES: dict[str, str] = {
-    "resumo": "Visão geral rápida dos principais componentes da máquina",
-    "cpu": "Especificações do processador, núcleos, frequências, carga e temperatura",
-    "placa_mae": "Informações da placa-mãe, chipset e firmware da BIOS",
-    "ram": "Uso de memória e detalhamento de cada pente físico instalado",
-    "gpu": "Adaptadores gráficos detectados, VRAM dedicada e versão de drivers",
-    "armazenamento": "Unidades físicas, saúde S.M.A.R.T. e espaço utilizado por partição",
-    "sistema": "Sistema operacional, versão/build e tempo de atividade da máquina",
-    "rede": "Em desenvolvimento — disponível em versões futuras",
-    "coleta_diaria": "Automação leve de inventário diário em JSON/CSV/PDF para gestão de máquinas",
+    "resumo": "Visão geral rápida do equipamento, notebook/desktop e principais componentes",
+    "diagnostico": "Sugestões inteligentes de upgrade, saúde geral e aviso de reinicialização",
+    "cpu": "Modelo, geração do processador, compatibilidade Windows 11, uso e temperatura",
+    "placa_mae": "Identificação do equipamento, Service Tag, placa-mãe e BIOS",
+    "ram": "Perfil completo de memória (slots livres, canal, DIMM/SODIMM) e pentes físicos",
+    "gpu": "Adaptadores gráficos detectados, VRAM dedicada real e versão de drivers",
+    "armazenamento": "Tipo de disco (NVMe/SSD/HDD), saúde S.M.A.R.T. e espaço por partição",
+    "sistema": "Sistema operacional, usuário, versão/build e tempo de atividade",
+    "inventario": "Levantamento de inventário (Excel/TXT/PDF/JSON) e coleta diária automática",
 }
 
-
-class _HoverTooltip:
-    """Tooltip leve e estilizado exibido ao passar o mouse sobre widgets (inclusive desativados)."""
-
-    def __init__(self, widget: Any, text: str, bg: str = "#0F172A", fg: str = "#F8FAFC", border: str = "#38BDF8") -> None:
-        self.widget = widget
-        self.text = text
-        self.bg = bg
-        self.fg = fg
-        self.border = border
-        self._tip: Toplevel | None = None
-        self._bind_recursive(widget)
-
-    def _bind_recursive(self, w: Any) -> None:
-        try:
-            w.bind("<Enter>", self._show, add="+")
-            w.bind("<Leave>", self._hide, add="+")
-            w.bind("<Motion>", self._move, add="+")
-            w.bind("<Destroy>", self._hide, add="+")
-            for child in w.winfo_children():
-                self._bind_recursive(child)
-        except Exception:
-            pass
-
-    def _show(self, event: Any = None) -> None:
-        if self._tip is not None:
-            return
-        try:
-            x = (event.x_root + 14) if event else (self.widget.winfo_rootx() + 20)
-            y = (event.y_root + 10) if event else (self.widget.winfo_rooty() + 20)
-            tip = Toplevel(self.widget)
-            tip.wm_overrideredirect(True)
-            try:
-                tip.wm_attributes("-topmost", True)
-            except Exception:
-                pass
-            tip.wm_geometry(f"+{x}+{y}")
-
-            frame = tk.Frame(tip, bg=self.border, padx=1, pady=1)
-            frame.pack()
-            lbl = tk.Label(
-                frame,
-                text=f"  {self.text}  ",
-                bg=self.bg,
-                fg=self.fg,
-                font=("Segoe UI", 9, "bold"),
-                pady=4,
-            )
-            lbl.pack()
-            self._tip = tip
-        except Exception:
-            self._tip = None
-
-    def _move(self, event: Any = None) -> None:
-        if self._tip is not None and event is not None:
-            try:
-                self._tip.wm_geometry(f"+{event.x_root + 14}+{event.y_root + 10}")
-            except Exception:
-                pass
-
-    def _hide(self, _event: Any = None) -> None:
-        if self._tip is not None:
-            try:
-                self._tip.destroy()
-            except Exception:
-                pass
-            self._tip = None
-
-# Mapeamento de quais métricas em tempo real cada aba realmente precisa (economiza CPU)
 LIVE_NEEDS_BY_SECTION: dict[str, tuple[bool, bool, bool]] = {
     "resumo": (True, True, True),
     "cpu": (True, False, False),
@@ -376,13 +326,13 @@ LIVE_NEEDS_BY_SECTION: dict[str, tuple[bool, bool, bool]] = {
 
 
 class MoreiraSpecApp(ctk.CTk):
-    """Janela principal do Moreira Spec."""
+    """Janela principal do Moreira Spec V2."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.title("Moreira Spec — Diagnóstico de Hardware")
-        self.geometry("1160x710")
-        self.minsize(980, 620)
+        self.title(f"{APP_NAME} v{APP_VERSION} — Diagnóstico & Inventário")
+        self.geometry("1180x730")
+        self.minsize(980, 640)
 
         self.theme_name = "Moreira Dark (Padrão)"
         self.theme = THEMES[self.theme_name]
@@ -400,11 +350,10 @@ class MoreiraSpecApp(ctk.CTk):
         self._schedule_status: dict[str, Any] = {"ativo": False, "detalhe": "Verificando..."}
         self._inventory_busy = False
         self._checking_updates = False
-        self._tooltips: list[_HoverTooltip] = []
 
         self._apply_window_icon()
-        # CustomTkinter reaplica ícone padrão ~200ms após inicialização no Windows
         self.after(250, self._apply_window_icon)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self._build_layout()
         self._start_hardware_scan()
@@ -412,19 +361,17 @@ class MoreiraSpecApp(ctk.CTk):
         self._schedule_live_update()
 
     def _load_cached_logo(self) -> ctk.CTkImage | None:
-        """Carrega logo.png uma única vez fechando o arquivo imediatamente (economiza RAM)."""
         logo_file = resource_path("logo.png")
         if not os.path.isfile(logo_file):
             return None
         try:
             with Image.open(logo_file) as img:
                 loaded = img.copy()
-            return ctk.CTkImage(light_image=loaded, dark_image=loaded, size=(46, 46))
+            return ctk.CTkImage(light_image=loaded, dark_image=loaded, size=(42, 42))
         except Exception:
             return None
 
     def _apply_window_icon(self) -> None:
-        """Aplica o ícone oficial (icon.ico) na barra de título e barra de tarefas."""
         icon_file = resource_path("icon.ico")
         if os.path.isfile(icon_file):
             try:
@@ -443,7 +390,6 @@ class MoreiraSpecApp(ctk.CTk):
             child.destroy()
         self.nav_buttons.clear()
         self.live_widgets.clear()
-        self._tooltips.clear()
 
         self.grid_columnconfigure(0, weight=0)
         self.grid_columnconfigure(1, weight=1)
@@ -452,7 +398,7 @@ class MoreiraSpecApp(ctk.CTk):
         # ---- SIDEBAR ----
         self.sidebar = ctk.CTkFrame(
             self,
-            width=250,
+            width=252,
             corner_radius=0,
             fg_color=t["surface"],
             border_width=0,
@@ -460,22 +406,17 @@ class MoreiraSpecApp(ctk.CTk):
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.grid_propagate(False)
 
-        sidebar_divider = ctk.CTkFrame(self.sidebar, width=1, fg_color=t["border"], corner_radius=0)
-        sidebar_divider.pack(side="right", fill="y")
+        ctk.CTkFrame(self.sidebar, width=1, fg_color=t["border"], corner_radius=0).pack(side="right", fill="y")
 
         sidebar_inner = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         sidebar_inner.pack(side="left", fill="both", expand=True)
 
         # Logo / Marca
         brand_frame = ctk.CTkFrame(sidebar_inner, fg_color="transparent")
-        brand_frame.pack(fill="x", padx=16, pady=(14, 10))
+        brand_frame.pack(fill="x", padx=14, pady=(12, 8))
 
         if self._sidebar_logo_img is not None:
-            ctk.CTkLabel(
-                brand_frame,
-                text="",
-                image=self._sidebar_logo_img,
-            ).pack(side="left", padx=(0, 10))
+            ctk.CTkLabel(brand_frame, text="", image=self._sidebar_logo_img).pack(side="left", padx=(0, 8))
 
         brand_text_box = ctk.CTkFrame(brand_frame, fg_color="transparent")
         brand_text_box.pack(side="left", fill="x", expand=True)
@@ -483,67 +424,54 @@ class MoreiraSpecApp(ctk.CTk):
         ctk.CTkLabel(
             brand_text_box,
             text="MOREIRA SPEC",
-            font=("Segoe UI", 18, "bold"),
+            font=("Segoe UI", 17, "bold"),
             text_color=t["primary"],
             anchor="w",
         ).pack(fill="x")
 
         ctk.CTkLabel(
             brand_text_box,
-            text="Diagnóstico & Inventário",
-            font=("Segoe UI", 11),
+            text="Diagnóstico & Inventário V2",
+            font=("Segoe UI", 10),
             text_color=t["text_muted"],
             anchor="w",
-        ).pack(fill="x", pady=(1, 0))
+        ).pack(fill="x")
 
-        ctk.CTkFrame(sidebar_inner, height=1, fg_color=t["border"]).pack(fill="x", padx=16, pady=(0, 8))
+        ctk.CTkFrame(sidebar_inner, height=1, fg_color=t["border"]).pack(fill="x", padx=14, pady=(0, 6))
 
         # Botões de navegação
         nav_container = ctk.CTkFrame(sidebar_inner, fg_color="transparent")
-        nav_container.pack(fill="x", padx=12)
+        nav_container.pack(fill="x", padx=10)
 
         for key, badge, label in NAV_ITEMS:
-            is_disabled = key in DISABLED_SECTIONS
             btn = ctk.CTkButton(
                 nav_container,
                 text=f"  {badge}   {label}",
                 anchor="w",
                 height=32,
-                corner_radius=9,
-                font=("Segoe UI", 13, "bold"),
+                corner_radius=8,
+                font=("Segoe UI", 12, "bold"),
                 fg_color="transparent",
-                hover_color=t["surface"] if is_disabled else t["nav_hover"],
-                text_color=t["text_subtle"] if is_disabled else t["text_muted"],
-                text_color_disabled=t["text_subtle"],
-                state="disabled" if is_disabled else "normal",
-                command=(lambda: None) if is_disabled else (lambda k=key: self._select_section(k)),
+                hover_color=t["nav_hover"],
+                text_color=t["text_muted"],
+                command=lambda k=key: self._select_section(k),
             )
             btn.pack(fill="x", pady=1)
             self.nav_buttons[key] = btn
 
-            if is_disabled:
-                tip = _HoverTooltip(
-                    btn,
-                    DISABLED_SECTIONS[key],
-                    bg=t["bg"],
-                    fg=t["primary"],
-                    border=t["border"],
-                )
-                self._tooltips.append(tip)
-
-        # Rodapé da sidebar: tema, GitHub, atualizações e créditos do autor
+        # Rodapé da sidebar
         sidebar_footer = ctk.CTkFrame(sidebar_inner, fg_color="transparent")
-        sidebar_footer.pack(side="bottom", fill="x", padx=14, pady=(8, 12))
+        sidebar_footer.pack(side="bottom", fill="x", padx=14, pady=(6, 10))
 
-        ctk.CTkFrame(sidebar_footer, height=1, fg_color=t["border"]).pack(fill="x", pady=(0, 8))
+        ctk.CTkFrame(sidebar_footer, height=1, fg_color=t["border"]).pack(fill="x", pady=(0, 6))
 
         ctk.CTkLabel(
             sidebar_footer,
             text="TEMA DE COR",
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 9, "bold"),
             text_color=t["text_subtle"],
             anchor="w",
-        ).pack(fill="x", pady=(0, 4))
+        ).pack(fill="x", pady=(0, 3))
 
         self.theme_menu = ctk.CTkOptionMenu(
             sidebar_footer,
@@ -557,14 +485,14 @@ class MoreiraSpecApp(ctk.CTk):
             text_color=t["text"],
             font=("Segoe UI", 11),
             corner_radius=8,
-            height=30,
+            height=28,
         )
         self.theme_menu.set(self.theme_name)
-        self.theme_menu.pack(fill="x", pady=(0, 8))
+        self.theme_menu.pack(fill="x", pady=(0, 6))
 
-        self.btn_github = ctk.CTkButton(
+        self.btn_manual = ctk.CTkButton(
             sidebar_footer,
-            text="↗  GitHub / Atualizações",
+            text="☰  Manual de Uso",
             font=("Segoe UI", 11, "bold"),
             fg_color=t["surface_alt"],
             hover_color=t["nav_hover"],
@@ -572,10 +500,10 @@ class MoreiraSpecApp(ctk.CTk):
             border_color=t["border"],
             text_color=t["primary"],
             corner_radius=8,
-            height=28,
-            command=self._open_github_repo,
+            height=26,
+            command=self._open_manual,
         )
-        self.btn_github.pack(fill="x", pady=(0, 5))
+        self.btn_manual.pack(fill="x", pady=(0, 4))
 
         self.btn_check_updates = ctk.CTkButton(
             sidebar_footer,
@@ -587,14 +515,27 @@ class MoreiraSpecApp(ctk.CTk):
             border_color=t["border"],
             text_color=t["text_muted"],
             corner_radius=8,
-            height=28,
+            height=26,
             command=self._check_for_updates,
         )
-        self.btn_check_updates.pack(fill="x", pady=(0, 8))
+        self.btn_check_updates.pack(fill="x", pady=(0, 4))
+
+        self.btn_contact = ctk.CTkButton(
+            sidebar_footer,
+            text="💬  Contato / WhatsApp",
+            font=("Segoe UI", 11, "bold"),
+            fg_color="#10B981",
+            hover_color="#059669",
+            text_color="#FFFFFF",
+            corner_radius=8,
+            height=26,
+            command=self._open_whatsapp_contact,
+        )
+        self.btn_contact.pack(fill="x", pady=(0, 6))
 
         self.footer_info_lbl = ctk.CTkLabel(
             sidebar_footer,
-            text=f"v{APP_VERSION}  •  Open Source",
+            text=f"v{APP_VERSION}  •  Diagnóstico PC",
             font=("Segoe UI", 10, "bold"),
             text_color=t["text_muted"],
             anchor="w",
@@ -607,7 +548,7 @@ class MoreiraSpecApp(ctk.CTk):
             font=("Segoe UI", 10),
             text_color=t["text_subtle"],
             anchor="w",
-        ).pack(fill="x", pady=(1, 0))
+        ).pack(fill="x")
 
         # ---- ÁREA PRINCIPAL (DIREITA) ----
         main_area = ctk.CTkFrame(self, fg_color=t["bg"], corner_radius=0)
@@ -623,15 +564,15 @@ class MoreiraSpecApp(ctk.CTk):
             border_width=1,
             border_color=t["border"],
         )
-        header.grid(row=0, column=0, sticky="ew", padx=22, pady=(20, 10))
+        header.grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 10))
 
         title_box = ctk.CTkFrame(header, fg_color="transparent")
-        title_box.pack(side="left", fill="y", padx=20, pady=14)
+        title_box.pack(side="left", fill="y", padx=18, pady=12)
 
         self.section_title_lbl = ctk.CTkLabel(
             title_box,
             text="Resumo",
-            font=("Segoe UI", 20, "bold"),
+            font=("Segoe UI", 19, "bold"),
             text_color=t["text"],
             anchor="w",
         )
@@ -640,14 +581,14 @@ class MoreiraSpecApp(ctk.CTk):
         self.section_subtitle_lbl = ctk.CTkLabel(
             title_box,
             text=SECTION_SUBTITLES["resumo"],
-            font=("Segoe UI", 12),
+            font=("Segoe UI", 11),
             text_color=t["text_muted"],
             anchor="w",
         )
         self.section_subtitle_lbl.pack(anchor="w", pady=(2, 0))
 
         actions_box = ctk.CTkFrame(header, fg_color="transparent")
-        actions_box.pack(side="right", padx=18, pady=14)
+        actions_box.pack(side="right", padx=16, pady=12)
 
         self.btn_refresh = ctk.CTkButton(
             actions_box,
@@ -658,9 +599,9 @@ class MoreiraSpecApp(ctk.CTk):
             border_width=1,
             border_color=t["border"],
             text_color=t["text"],
-            corner_radius=10,
+            corner_radius=9,
             height=38,
-            width=142,
+            width=148,
             command=self._start_hardware_scan,
         )
         self.btn_refresh.pack(side="left", padx=(0, 8))
@@ -672,26 +613,12 @@ class MoreiraSpecApp(ctk.CTk):
             fg_color="#10B981",
             hover_color="#059669",
             text_color="#FFFFFF",
-            corner_radius=10,
+            corner_radius=9,
             height=38,
-            width=142,
+            width=148,
             command=self._copy_whatsapp,
         )
-        self.btn_whatsapp.pack(side="left", padx=(0, 8))
-
-        self.btn_pdf = ctk.CTkButton(
-            actions_box,
-            text="⬇  Exportar PDF",
-            font=("Segoe UI", 12, "bold"),
-            fg_color=t["action"],
-            hover_color=t["action_hover"],
-            text_color="#FFFFFF",
-            corner_radius=10,
-            height=38,
-            width=138,
-            command=self._export_pdf,
-        )
-        self.btn_pdf.pack(side="left")
+        self.btn_whatsapp.pack(side="left")
 
         self.content_scroll = ctk.CTkScrollableFrame(
             main_area,
@@ -699,13 +626,19 @@ class MoreiraSpecApp(ctk.CTk):
             scrollbar_button_color=t["border"],
             scrollbar_button_hover_color=t["primary"],
         )
-        self.content_scroll.grid(row=1, column=0, sticky="nsew", padx=22, pady=(4, 18))
+        self.content_scroll.grid(row=1, column=0, sticky="nsew", padx=20, pady=(2, 16))
 
         self._update_nav_highlight()
 
     # ------------------------------------------------------------------
     # Tema & Navegação
     # ------------------------------------------------------------------
+    def _set_export_buttons_state(self, state: str) -> None:
+        try:
+            self.btn_whatsapp.configure(state=state)
+        except Exception:
+            pass
+
     def _on_theme_change(self, selected_theme: str) -> None:
         if selected_theme == self.theme_name or selected_theme not in THEMES:
             return
@@ -715,15 +648,12 @@ class MoreiraSpecApp(ctk.CTk):
         self._build_layout()
         if self.is_loading:
             self.btn_refresh.configure(state="disabled", text="Analisando...")
-            self.btn_whatsapp.configure(state="disabled")
-            self.btn_pdf.configure(state="disabled")
+            self._set_export_buttons_state("disabled")
             self._render_loading_state()
         elif self.specs is not None:
             self._render_current_section()
 
     def _select_section(self, section_key: str) -> None:
-        if section_key in DISABLED_SECTIONS:
-            return
         self.current_section = section_key
         self._update_nav_highlight()
         if not self.is_loading and self.specs is not None:
@@ -736,9 +666,7 @@ class MoreiraSpecApp(ctk.CTk):
         self.section_subtitle_lbl.configure(text=SECTION_SUBTITLES.get(self.current_section, ""))
 
         for key, btn in self.nav_buttons.items():
-            if key in DISABLED_SECTIONS:
-                btn.configure(fg_color="transparent", text_color=t["text_subtle"])
-            elif key == self.current_section:
+            if key == self.current_section:
                 btn.configure(fg_color=t["nav_active"], text_color=t["primary"])
             else:
                 btn.configure(fg_color="transparent", text_color=t["text_muted"])
@@ -751,10 +679,8 @@ class MoreiraSpecApp(ctk.CTk):
             return
         self.is_loading = True
         self.btn_refresh.configure(state="disabled", text="Analisando...")
-        self.btn_whatsapp.configure(state="disabled")
-        self.btn_pdf.configure(state="disabled")
+        self._set_export_buttons_state("disabled")
         self._render_loading_state()
-
         threading.Thread(target=self._scan_worker, daemon=True).start()
 
     def _scan_worker(self) -> None:
@@ -769,8 +695,7 @@ class MoreiraSpecApp(ctk.CTk):
         self.btn_refresh.configure(state="normal", text="↻  Atualizar Dados")
 
         if error is not None or specs is None:
-            self.btn_whatsapp.configure(state="disabled")
-            self.btn_pdf.configure(state="disabled")
+            self._set_export_buttons_state("disabled")
             self._clear_content()
             card = self._create_card("Erro ao coletar dados")
             ctk.CTkLabel(
@@ -784,15 +709,14 @@ class MoreiraSpecApp(ctk.CTk):
             return
 
         self.specs = specs
-        self.btn_whatsapp.configure(state="normal")
-        self.btn_pdf.configure(state="normal")
-        self.footer_info_lbl.configure(text=f"v{APP_VERSION}  •  {specs.hostname}")
+        self._set_export_buttons_state("normal")
+        eq_tipo = specs.equipamento.get("Tipo", "PC")
+        self.footer_info_lbl.configure(text=f"v{APP_VERSION}  •  {eq_tipo}: {specs.hostname}")
         self._render_current_section()
 
     def _render_loading_state(self) -> None:
         t = self.theme
         self._clear_content()
-
         box = ctk.CTkFrame(
             self.content_scroll,
             fg_color=t["surface"],
@@ -803,34 +727,26 @@ class MoreiraSpecApp(ctk.CTk):
         box.pack(fill="x", pady=60, padx=60)
 
         ctk.CTkLabel(
-            box,
-            text="Analisando hardware...",
-            font=("Segoe UI", 18, "bold"),
-            text_color=t["primary"],
+            box, text="Analisando hardware...", font=("Segoe UI", 18, "bold"), text_color=t["primary"]
         ).pack(pady=(32, 8))
 
         ctk.CTkLabel(
             box,
-            text="Coletando informações de CPU, Placa-Mãe, BIOS, RAM, GPU, Armazenamento e Rede via WMI.",
+            text="Identificando tipo de equipamento, geração da CPU, perfil de memória, discos e diagnóstico.",
             font=("Segoe UI", 12),
             text_color=t["text_muted"],
-            wraplength=460,
+            wraplength=480,
         ).pack(pady=(0, 20))
 
         bar = ctk.CTkProgressBar(
-            box,
-            mode="indeterminate",
-            width=360,
-            height=10,
-            corner_radius=5,
-            fg_color=t["border"],
-            progress_color=t["primary"],
+            box, mode="indeterminate", width=360, height=10, corner_radius=5,
+            fg_color=t["border"], progress_color=t["primary"],
         )
         bar.pack(pady=(0, 34))
         bar.start()
 
     # ------------------------------------------------------------------
-    # Atualização Inteligente em Tempo Real (pausa quando minimizado/ocioso)
+    # Atualização Inteligente em Tempo Real
     # ------------------------------------------------------------------
     def _schedule_live_update(self) -> None:
         if self._live_job_id is not None:
@@ -839,6 +755,10 @@ class MoreiraSpecApp(ctk.CTk):
             except Exception:
                 pass
         self._live_job_id = self.after(2000, self._tick_live_metrics)
+
+    def _on_close(self) -> None:
+        """Encerra timers e fecha a janela de forma limpa sem deixar processo preso."""
+        self.destroy()
 
     def destroy(self) -> None:
         for job_attr in ("_live_job_id", "_whatsapp_reset_job_id"):
@@ -849,6 +769,10 @@ class MoreiraSpecApp(ctk.CTk):
                 except Exception:
                     pass
                 setattr(self, job_attr, None)
+        try:
+            self.quit()
+        except Exception:
+            pass
         super().destroy()
 
     def _tick_live_metrics(self) -> None:
@@ -872,6 +796,8 @@ class MoreiraSpecApp(ctk.CTk):
                     self.specs.ram["Disponível"] = metrics["ram_avail_gb"]
             if need_uptime and metrics.get("uptime", "N/A") != "N/A":
                 self.specs.sistema["Tempo Ligado (Uptime)"] = metrics["uptime"]
+                self.specs.uptime_seconds = float(metrics.get("uptime_seconds", self.specs.uptime_seconds))
+                self.specs.reinicializacao = avaliar_reinicializacao(self.specs.uptime_seconds)
 
             self._apply_live_widgets(metrics)
 
@@ -942,11 +868,7 @@ class MoreiraSpecApp(ctk.CTk):
         top.pack(fill="x", padx=18, pady=(14, 8))
 
         ctk.CTkLabel(
-            top,
-            text=title,
-            font=("Segoe UI", 15, "bold"),
-            text_color=t["primary"],
-            anchor="w",
+            top, text=title, font=("Segoe UI", 15, "bold"), text_color=t["primary"], anchor="w"
         ).pack(side="left")
 
         if badge_text:
@@ -975,22 +897,13 @@ class MoreiraSpecApp(ctk.CTk):
         row.pack(fill="x", padx=18, pady=4)
 
         ctk.CTkLabel(
-            row,
-            text=f"{label}:",
-            font=("Segoe UI", 12, "bold"),
-            text_color=t["text_muted"],
-            width=185,
-            anchor="w",
+            row, text=f"{label}:", font=("Segoe UI", 12, "bold"),
+            text_color=t["text_muted"], width=195, anchor="w",
         ).pack(side="left")
 
         val_lbl = ctk.CTkLabel(
-            row,
-            text=str(value),
-            font=("Segoe UI", 12),
-            text_color=t["text"],
-            anchor="w",
-            justify="left",
-            wraplength=540,
+            row, text=str(value), font=("Segoe UI", 12),
+            text_color=t["text"], anchor="w", justify="left", wraplength=540,
         )
         val_lbl.pack(side="left", fill="x", expand=True)
 
@@ -1017,39 +930,21 @@ class MoreiraSpecApp(ctk.CTk):
         header = ctk.CTkFrame(wrap, fg_color="transparent")
         header.pack(fill="x", padx=14, pady=(10, 6))
 
-        ctk.CTkLabel(
-            header,
-            text=label,
-            font=("Segoe UI", 12, "bold"),
-            text_color=t["text"],
-        ).pack(side="left")
+        ctk.CTkLabel(header, text=label, font=("Segoe UI", 12, "bold"), text_color=t["text"]).pack(side="left")
 
-        pct_lbl = ctk.CTkLabel(
-            header,
-            text=f"{percent:.1f}%",
-            font=("Segoe UI", 13, "bold"),
-            text_color=t["primary"],
-        )
+        pct_lbl = ctk.CTkLabel(header, text=f"{percent:.1f}%", font=("Segoe UI", 13, "bold"), text_color=t["primary"])
         pct_lbl.pack(side="right")
 
         bar = ctk.CTkProgressBar(
-            wrap,
-            height=12,
-            corner_radius=6,
-            fg_color=t["border"],
-            progress_color=self._usage_color(percent),
+            wrap, height=12, corner_radius=6, fg_color=t["border"], progress_color=self._usage_color(percent),
         )
         bar.set(max(0.0, min(1.0, percent / 100.0)))
         bar.pack(fill="x", padx=14, pady=(0, 8 if detail_text else 12))
 
         if detail_text:
-            ctk.CTkLabel(
-                wrap,
-                text=detail_text,
-                font=("Segoe UI", 11),
-                text_color=t["text_muted"],
-                anchor="w",
-            ).pack(fill="x", padx=14, pady=(0, 10))
+            ctk.CTkLabel(wrap, text=detail_text, font=("Segoe UI", 11), text_color=t["text_muted"], anchor="w").pack(
+                fill="x", padx=14, pady=(0, 10)
+            )
 
         if bar_key:
             self.live_widgets[bar_key] = bar
@@ -1066,13 +961,14 @@ class MoreiraSpecApp(ctk.CTk):
 
         renderers = {
             "resumo": self._render_resumo,
+            "diagnostico": self._render_diagnostico,
             "cpu": self._render_cpu,
             "placa_mae": self._render_placa_mae,
             "ram": self._render_ram,
             "gpu": self._render_gpu,
             "armazenamento": self._render_armazenamento,
             "sistema": self._render_sistema,
-            "coleta_diaria": self._render_coleta_diaria,
+            "inventario": self._render_inventario,
         }
         render_fn = renderers.get(self.current_section, self._render_resumo)
         render_fn(self.specs)
@@ -1080,6 +976,67 @@ class MoreiraSpecApp(ctk.CTk):
     def _render_resumo(self, specs: HardwareSpecs) -> None:
         t = self.theme
 
+        # Banner de Alerta de Segurança: Windows 10 Fim de Suporte
+        sup_so = specs.suporte_so or {}
+        if sup_so.get("eh_win10"):
+            is_crit_so = sup_so.get("nivel") == "critico"
+            so_border = t["danger"] if is_crit_so else t["warning"]
+            so_banner = ctk.CTkFrame(
+                self.content_scroll,
+                fg_color=t["surface"],
+                corner_radius=12,
+                border_width=2,
+                border_color=so_border,
+            )
+            so_banner.pack(fill="x", pady=(0, 12))
+            ctk.CTkLabel(
+                so_banner,
+                text=f"⚠  ALERTA DE SEGURANÇA: {sup_so.get('badge', 'Windows 10 sem suporte')}",
+                font=("Segoe UI", 13, "bold"),
+                text_color=so_border,
+                anchor="w",
+            ).pack(fill="x", padx=16, pady=(10, 2))
+            ctk.CTkLabel(
+                so_banner,
+                text=sup_so.get("mensagem", ""),
+                font=("Segoe UI", 11),
+                text_color=t["text_muted"],
+                anchor="w",
+                justify="left",
+                wraplength=760,
+            ).pack(fill="x", padx=16, pady=(0, 10))
+
+        # Banner de alerta para reiniciar se a máquina estiver ligada há >= 3 dias
+        reinit = specs.reinicializacao or {}
+        if reinit.get("recomendado"):
+            is_crit = reinit.get("nivel") == "critico"
+            banner_border = t["danger"] if is_crit else t["warning"]
+            banner = ctk.CTkFrame(
+                self.content_scroll,
+                fg_color=t["surface"],
+                corner_radius=12,
+                border_width=2,
+                border_color=banner_border,
+            )
+            banner.pack(fill="x", pady=(0, 12))
+            ctk.CTkLabel(
+                banner,
+                text=f"⚠  {reinit.get('badge', 'Recomendado Reiniciar')}",
+                font=("Segoe UI", 13, "bold"),
+                text_color=banner_border,
+                anchor="w",
+            ).pack(fill="x", padx=16, pady=(10, 2))
+            ctk.CTkLabel(
+                banner,
+                text=reinit.get("mensagem", ""),
+                font=("Segoe UI", 11),
+                text_color=t["text_muted"],
+                anchor="w",
+                justify="left",
+                wraplength=760,
+            ).pack(fill="x", padx=16, pady=(0, 10))
+
+        # Métricas ao vivo (CPU + RAM)
         metrics_row = ctk.CTkFrame(self.content_scroll, fg_color="transparent")
         metrics_row.pack(fill="x", pady=(0, 12))
         metrics_row.grid_columnconfigure(0, weight=1)
@@ -1095,7 +1052,7 @@ class MoreiraSpecApp(ctk.CTk):
             float(specs.cpu.get("Uso Atual", 0.0)),
             bar_key="cpu_bar",
             pct_key="cpu_pct_lbl",
-            detail_text=f"{specs.cpu.get('Núcleos Físicos', 'N/A')} Núcleos / {specs.cpu.get('Threads (Lógicos)', 'N/A')} Threads",
+            detail_text=f"{specs.cpu.get('Geração', '')}  •  {specs.cpu.get('Núcleos Físicos', 'N/A')}N / {specs.cpu.get('Threads (Lógicos)', 'N/A')}T",
         )
 
         ram_mini = ctk.CTkFrame(
@@ -1108,24 +1065,185 @@ class MoreiraSpecApp(ctk.CTk):
             float(specs.ram.get("Percentual", 0.0)),
             bar_key="ram_bar",
             pct_key="ram_pct_lbl",
-            detail_text=f"Total: {specs.ram.get('Total Instalado', 'N/A')}  •  Disponível: {specs.ram.get('Disponível', 'N/A')}",
+            detail_text=f"Total: {specs.ram.get('Total Instalado', 'N/A')}  •  Slots livres: {specs.ram_perfil.get('Slots Livres', 'N/A')}",
         )
 
-        card = self._create_card("Principais Componentes", badge_text=specs.hostname)
+        eq_badge = f"{specs.equipamento.get('Tipo', 'PC')}  •  {specs.hostname}"
+        card = self._create_card("Principais Componentes", badge_text=eq_badge)
         for chave, valor in specs.resumo.items():
             self._add_kv_row(card, chave, valor)
+        if specs.equipamento.get("Número de Série (Service Tag)") != "Não disponível":
+            self._add_kv_row(card, "Service Tag / Série", str(specs.equipamento["Número de Série (Service Tag)"]))
+        batt = specs.equipamento.get("Bateria") or {}
+        if batt.get("Presente"):
+            self._add_kv_row(card, "Bateria", f"{batt.get('Nível', 'N/A')} — {batt.get('Status', '')} | Saúde: {batt.get('Saúde Estimada', 'N/A')}")
         self._add_card_bottom_spacer(card)
 
-        status_card = self._create_card("Status Rápido do Sistema")
+        status_card = self._create_card("Status Rápido & Recomendações")
         self._add_kv_row(status_card, "Tempo Ligado (Uptime)", specs.sistema.get("Tempo Ligado (Uptime)", "N/A"), live_key="uptime_lbl")
-        self._add_kv_row(status_card, "Última Inicialização", specs.sistema.get("Última Inicialização", "N/A"))
+        self._add_kv_row(status_card, "Status Reinicialização", str(reinit.get("badge", "OK")))
+        qtd_upg = sum(1 for s in specs.sugestoes_upgrade if s.get("prioridade") in ("ALTA", "MÉDIA"))
+        self._add_kv_row(
+            status_card,
+            "Sugestões de Upgrade",
+            f"{qtd_upg} recomendação(ões) prioritária(s) — clique em 'Diagnóstico & Upgrades'" if qtd_upg else "Equipamento equilibrado (nenhum upgrade urgente)",
+        )
         self._add_kv_row(status_card, "Coletado em", specs.coletado_em)
         self._add_card_bottom_spacer(status_card)
+
+    def _render_diagnostico(self, specs: HardwareSpecs) -> None:
+        t = self.theme
+
+        # Card 0a: Checklist Técnico de Avaliação (sempre mostra todos os 5 pilares analisados)
+        checklist = avaliar_checklist_diagnostico(specs)
+        card_chk = self._create_card("Checklist Técnico da Máquina", badge_text="5 pilares avaliados")
+        for item in checklist:
+            st = item["status"]
+            if st == "CRÍTICO":
+                st_bg, st_fg = t["danger"], "#FFFFFF"
+            elif st == "ATENÇÃO":
+                st_bg, st_fg = t["warning"], "#0F172A"
+            else:
+                st_bg, st_fg = "#10B981", "#FFFFFF"
+
+            row = ctk.CTkFrame(
+                card_chk, fg_color=t["surface_alt"], corner_radius=8, border_width=1, border_color=t["border"]
+            )
+            row.pack(fill="x", padx=18, pady=4)
+
+            ctk.CTkLabel(
+                row, text=f"  {st}  ", font=("Segoe UI", 10, "bold"),
+                text_color=st_fg, fg_color=st_bg, corner_radius=6, height=22, width=76,
+            ).pack(side="left", padx=(12, 12), pady=8)
+
+            ctk.CTkLabel(
+                row, text=f"{item['pilar']}:", font=("Segoe UI", 12, "bold"),
+                text_color=t["text"], width=175, anchor="w",
+            ).pack(side="left")
+
+            ctk.CTkLabel(
+                row, text=item["resumo"], font=("Segoe UI", 12),
+                text_color=t["text_muted"], anchor="w",
+            ).pack(side="left", fill="x", expand=True, padx=(4, 12))
+        self._add_card_bottom_spacer(card_chk)
+
+        # Card 0: Segurança do Sistema Operacional (Alerta Windows 10 Fim de Suporte)
+        sup_so = specs.suporte_so or {}
+        if sup_so.get("eh_win10"):
+            so_color = t["danger"] if sup_so.get("nivel") == "critico" else t["warning"]
+            card_so = self._create_card("Segurança do Sistema Operacional", badge_text="FIM DE SUPORTE")
+            box_so = ctk.CTkFrame(card_so, fg_color=t["surface_alt"], corner_radius=10, border_width=1, border_color=so_color)
+            box_so.pack(fill="x", padx=18, pady=(4, 14))
+            ctk.CTkLabel(
+                box_so,
+                text=f"⚠  {sup_so.get('badge', '')}",
+                font=("Segoe UI", 12, "bold"),
+                text_color=so_color,
+                anchor="w",
+            ).pack(fill="x", padx=14, pady=(10, 4))
+            ctk.CTkLabel(
+                box_so,
+                text=sup_so.get("mensagem", ""),
+                font=("Segoe UI", 12),
+                text_color=t["text"],
+                anchor="w",
+                justify="left",
+                wraplength=750,
+            ).pack(fill="x", padx=14, pady=(0, 10))
+
+        # Card 1: Avaliador de Reinicialização (Uptime)
+        reinit = specs.reinicializacao or {}
+        nivel = reinit.get("nivel", "ok")
+        badge_r = reinit.get("badge", "OK")
+        r_color = t["danger"] if nivel == "critico" else (t["warning"] if nivel == "atencao" else t["success"])
+
+        card_reinit = self._create_card("Saúde de Reinicialização (Uptime)", badge_text=badge_r)
+        box_r = ctk.CTkFrame(card_reinit, fg_color=t["surface_alt"], corner_radius=10, border_width=1, border_color=r_color)
+        box_r.pack(fill="x", padx=18, pady=(4, 14))
+        ctk.CTkLabel(
+            box_r,
+            text=f"Tempo ligado atual: {specs.sistema.get('Tempo Ligado (Uptime)', 'N/A')}  |  Último boot: {specs.sistema.get('Última Inicialização', 'N/A')}",
+            font=("Segoe UI", 12, "bold"),
+            text_color=r_color,
+            anchor="w",
+        ).pack(fill="x", padx=14, pady=(10, 4))
+        ctk.CTkLabel(
+            box_r,
+            text=reinit.get("mensagem", ""),
+            font=("Segoe UI", 12),
+            text_color=t["text"],
+            anchor="w",
+            justify="left",
+            wraplength=750,
+        ).pack(fill="x", padx=14, pady=(0, 10))
+
+        # Card 2: Sugestões Inteligentes de Upgrade
+        card_upg = self._create_card(
+            "Sugestões Inteligentes de Upgrade & Manutenção",
+            badge_text=f"{len(specs.sugestoes_upgrade)} item(ns)",
+        )
+        for sug in specs.sugestoes_upgrade:
+            prio = sug.get("prioridade", "INFO")
+            if prio == "ALTA":
+                p_bg, p_fg = t["danger"], "#FFFFFF"
+            elif prio == "MÉDIA":
+                p_bg, p_fg = t["warning"], "#0F172A"
+            elif prio == "BAIXA":
+                p_bg, p_fg = t["primary"], "#0F172A"
+            else:
+                p_bg, p_fg = "#10B981", "#FFFFFF"
+
+            box = ctk.CTkFrame(
+                card_upg, fg_color=t["surface_alt"], corner_radius=10, border_width=1, border_color=t["border"]
+            )
+            box.pack(fill="x", padx=18, pady=6)
+
+            top = ctk.CTkFrame(box, fg_color="transparent")
+            top.pack(fill="x", padx=14, pady=(10, 4))
+
+            ctk.CTkLabel(
+                top,
+                text=f"  {prio}  ",
+                font=("Segoe UI", 10, "bold"),
+                text_color=p_fg,
+                fg_color=p_bg,
+                corner_radius=6,
+                height=22,
+            ).pack(side="left", padx=(0, 10))
+
+            ctk.CTkLabel(
+                top,
+                text=f"[{sug.get('categoria', 'Geral')}]  {sug.get('titulo', '')}",
+                font=("Segoe UI", 13, "bold"),
+                text_color=t["text"],
+                anchor="w",
+            ).pack(side="left", fill="x", expand=True)
+
+            ctk.CTkLabel(
+                box,
+                text=sug.get("detalhe", ""),
+                font=("Segoe UI", 12),
+                text_color=t["text_muted"],
+                anchor="w",
+                justify="left",
+                wraplength=750,
+            ).pack(fill="x", padx=14, pady=(0, 10))
+
+        self._add_card_bottom_spacer(card_upg)
+
+        # Card 3: Bateria (somente se for Notebook)
+        batt = specs.equipamento.get("Bateria") or {}
+        if batt.get("Presente"):
+            card_batt = self._create_card("Saúde da Bateria (Notebook)", badge_text=batt.get("Nível", "N/A"))
+            self._add_kv_row(card_batt, "Nível de Carga", str(batt.get("Nível", "N/A")))
+            self._add_kv_row(card_batt, "Status de Energia", str(batt.get("Status", "N/A")))
+            self._add_kv_row(card_batt, "Saúde Estimada", str(batt.get("Saúde Estimada", "N/A")))
+            self._add_card_bottom_spacer(card_batt)
 
     def _render_cpu(self, specs: HardwareSpecs) -> None:
         t = self.theme
         cpu = specs.cpu
-        card_uso = self._create_card("Carga e Temperatura", badge_text=cpu.get("Arquitetura", ""))
+        card_uso = self._create_card("Carga, Geração e Temperatura", badge_text=cpu.get("Geração", ""))
         self._add_progress_block(
             card_uso,
             "Utilização do Processador",
@@ -1147,30 +1265,16 @@ class MoreiraSpecApp(ctk.CTk):
         else:
             temp_fg, temp_bg = t["text_muted"], t["border"]
 
-        temp_box = ctk.CTkFrame(
-            card_uso,
-            fg_color=t["surface_alt"],
-            corner_radius=10,
-            border_width=1,
-            border_color=t["border"],
-        )
+        temp_box = ctk.CTkFrame(card_uso, fg_color=t["surface_alt"], corner_radius=10, border_width=1, border_color=t["border"])
         temp_box.pack(fill="x", padx=18, pady=(0, 8))
 
         ctk.CTkLabel(
-            temp_box,
-            text="Temperatura da CPU (ACPI / WMI)",
-            font=("Segoe UI", 12, "bold"),
-            text_color=t["text"],
+            temp_box, text="Temperatura da CPU (ACPI / WMI)", font=("Segoe UI", 12, "bold"), text_color=t["text"]
         ).pack(side="left", padx=14, pady=10)
 
         ctk.CTkLabel(
-            temp_box,
-            text=f"  {temp_str}  ",
-            font=("Segoe UI", 11, "bold"),
-            text_color=temp_fg,
-            fg_color=temp_bg,
-            corner_radius=6,
-            height=24,
+            temp_box, text=f"  {temp_str}  ", font=("Segoe UI", 11, "bold"),
+            text_color=temp_fg, fg_color=temp_bg, corner_radius=6, height=24,
         ).pack(side="right", padx=14, pady=8)
 
         self._add_card_bottom_spacer(card_uso)
@@ -1178,6 +1282,8 @@ class MoreiraSpecApp(ctk.CTk):
         card_det = self._create_card("Especificações do Processador")
         for key in (
             "Modelo",
+            "Geração",
+            "Compatível Windows 11",
             "Fabricante",
             "Arquitetura",
             "Núcleos Físicos",
@@ -1193,6 +1299,12 @@ class MoreiraSpecApp(ctk.CTk):
         self._add_card_bottom_spacer(card_det)
 
     def _render_placa_mae(self, specs: HardwareSpecs) -> None:
+        eq = specs.equipamento
+        eq_card = self._create_card("Identificação do Equipamento", badge_text=eq.get("Tipo", "Computador"))
+        for k in ("Tipo", "Fabricante", "Modelo", "Versão / Linha", "Nome Completo", "Número de Série (Service Tag)"):
+            self._add_kv_row(eq_card, k, str(eq.get(k, "N/A")))
+        self._add_card_bottom_spacer(eq_card)
+
         mb_card = self._create_card("Placa-Mãe (BaseBoard)")
         for chave, valor in specs.placa_mae.items():
             self._add_kv_row(mb_card, chave, valor)
@@ -1206,10 +1318,11 @@ class MoreiraSpecApp(ctk.CTk):
     def _render_ram(self, specs: HardwareSpecs) -> None:
         t = self.theme
         ram = specs.ram
+        perfil = specs.ram_perfil
 
         card_geral = self._create_card(
-            "Visão Geral da Memória RAM",
-            badge_text=f"{len(specs.ram_modulos)} módulo(s)" if specs.ram_modulos else "RAM",
+            "Perfil de Memória RAM",
+            badge_text=f"Slots Livres: {perfil.get('Slots Livres', 'N/A')}",
         )
         self._add_progress_block(
             card_geral,
@@ -1221,6 +1334,28 @@ class MoreiraSpecApp(ctk.CTk):
         self._add_kv_row(card_geral, "Total Instalado", str(ram.get("Total Instalado", "N/A")))
         self._add_kv_row(card_geral, "Em Uso", str(ram.get("Em Uso", "N/A")), live_key="ram_used_lbl")
         self._add_kv_row(card_geral, "Disponível", str(ram.get("Disponível", "N/A")), live_key="ram_avail_lbl")
+        self._add_kv_row(
+            card_geral,
+            "Slots (Total / Ocup. / Livres)",
+            f"{perfil.get('Slots Totais', 'N/A')}  /  {perfil.get('Slots Ocupados', 'N/A')}  /  {perfil.get('Slots Livres', 'N/A')}",
+        )
+        self._add_kv_row(card_geral, "Capacidade Máxima", str(perfil.get("Capacidade Máxima", "N/A")))
+        self._add_kv_row(card_geral, "Tipo e Formato", f"{perfil.get('Tipo Principal', 'N/A')}  —  {perfil.get('Formato', 'N/A')}")
+        self._add_kv_row(card_geral, "Configuração de Canal", str(perfil.get("Canal", "N/A")))
+        self._add_kv_row(
+            card_geral,
+            "Velocidade Atual / Nominal",
+            f"{perfil.get('Velocidade Atual', 'N/A')}  (Nominal: {perfil.get('Velocidade Nominal', 'N/A')})",
+        )
+        if perfil.get("Alerta Frequência"):
+            ctk.CTkLabel(
+                card_geral,
+                text=f"⚠  {perfil['Alerta Frequência']}",
+                font=("Segoe UI", 11, "bold"),
+                text_color=t["warning"],
+                anchor="w",
+                wraplength=740,
+            ).pack(fill="x", padx=18, pady=(6, 4))
         self._add_card_bottom_spacer(card_geral)
 
         card_slots = self._create_card("Pentes Físicos Instalados (Win32_PhysicalMemory)")
@@ -1235,11 +1370,7 @@ class MoreiraSpecApp(ctk.CTk):
         else:
             for idx, mod in enumerate(specs.ram_modulos, start=1):
                 mod_box = ctk.CTkFrame(
-                    card_slots,
-                    fg_color=t["surface_alt"],
-                    corner_radius=10,
-                    border_width=1,
-                    border_color=t["border"],
+                    card_slots, fg_color=t["surface_alt"], corner_radius=10, border_width=1, border_color=t["border"]
                 )
                 mod_box.pack(fill="x", padx=18, pady=6)
 
@@ -1247,15 +1378,12 @@ class MoreiraSpecApp(ctk.CTk):
                 header.pack(fill="x", padx=14, pady=(10, 4))
 
                 ctk.CTkLabel(
-                    header,
-                    text=f"Módulo #{idx}  —  {mod['Slot']}",
-                    font=("Segoe UI", 13, "bold"),
-                    text_color=t["primary"],
+                    header, text=f"Módulo #{idx}  —  {mod['Slot']}", font=("Segoe UI", 13, "bold"), text_color=t["primary"]
                 ).pack(side="left")
 
                 ctk.CTkLabel(
                     header,
-                    text=f"{mod['Capacidade']}  •  {mod['Tipo']}  •  {mod['Velocidade']}",
+                    text=f"{mod['Capacidade']}  •  {mod['Tipo']}  •  {mod.get('Formato', '')}  •  {mod['Velocidade']}",
                     font=("Segoe UI", 12, "bold"),
                     text_color=t["text"],
                 ).pack(side="right")
@@ -1267,42 +1395,27 @@ class MoreiraSpecApp(ctk.CTk):
                     text_color=t["text_muted"],
                     anchor="w",
                 ).pack(fill="x", padx=14, pady=(0, 10))
-
             self._add_card_bottom_spacer(card_slots)
 
     def _render_gpu(self, specs: HardwareSpecs) -> None:
         for idx, gpu in enumerate(specs.gpus, start=1):
-            card = self._create_card(
-                f"Placa de Vídeo #{idx}",
-                badge_text=gpu.get("VRAM Dedicada", "N/A"),
-            )
+            card = self._create_card(f"Placa de Vídeo #{idx}", badge_text=gpu.get("VRAM Dedicada", "N/A"))
             for chave, valor in gpu.items():
                 self._add_kv_row(card, chave, valor)
             self._add_card_bottom_spacer(card)
 
     def _render_armazenamento(self, specs: HardwareSpecs) -> None:
         t = self.theme
-
-        card_disks = self._create_card(
-            "Discos Físicos",
-            badge_text=f"{len(specs.discos_fisicos)} unidade(s)",
-        )
+        card_disks = self._create_card("Discos Físicos & Saúde", badge_text=f"{len(specs.discos_fisicos)} unidade(s)")
         if not specs.discos_fisicos:
             ctk.CTkLabel(
-                card_disks,
-                text="Nenhum disco físico listado via WMI.",
-                font=("Segoe UI", 12),
-                text_color=t["text_muted"],
-                anchor="w",
+                card_disks, text="Nenhum disco físico listado via WMI.", font=("Segoe UI", 12),
+                text_color=t["text_muted"], anchor="w",
             ).pack(fill="x", padx=18, pady=(4, 16))
         else:
             for idx, disk in enumerate(specs.discos_fisicos, start=1):
                 box = ctk.CTkFrame(
-                    card_disks,
-                    fg_color=t["surface_alt"],
-                    corner_radius=10,
-                    border_width=1,
-                    border_color=t["border"],
+                    card_disks, fg_color=t["surface_alt"], corner_radius=10, border_width=1, border_color=t["border"]
                 )
                 box.pack(fill="x", padx=18, pady=6)
 
@@ -1310,22 +1423,17 @@ class MoreiraSpecApp(ctk.CTk):
                 top.pack(fill="x", padx=14, pady=(10, 4))
 
                 ctk.CTkLabel(
-                    top,
-                    text=f"Disco #{idx} — {disk['Modelo']}",
-                    font=("Segoe UI", 13, "bold"),
-                    text_color=t["text"],
+                    top, text=f"Disco #{idx} — {disk['Modelo']}", font=("Segoe UI", 13, "bold"), text_color=t["text"]
                 ).pack(side="left")
 
                 ctk.CTkLabel(
-                    top,
-                    text=disk["Tamanho"],
-                    font=("Segoe UI", 12, "bold"),
-                    text_color=t["primary"],
+                    top, text=disk["Tamanho"], font=("Segoe UI", 12, "bold"), text_color=t["primary"]
                 ).pack(side="right")
 
                 saude_txt = disk.get("Saúde", "Execute como Admin para S.M.A.R.T.")
                 saude_nivel = disk.get("Saúde Nível", "unknown")
                 smart_det = disk.get("Detalhe S.M.A.R.T.", "")
+                tipo_disco = disk.get("Tipo Disco", "Não identificado")
 
                 if saude_nivel == "ok":
                     badge_bg, badge_fg = "#10B981", "#FFFFFF"
@@ -1337,14 +1445,18 @@ class MoreiraSpecApp(ctk.CTk):
                 health_row = ctk.CTkFrame(box, fg_color="transparent")
                 health_row.pack(fill="x", padx=14, pady=(2, 6))
 
+                # Badge tipo de disco (NVMe / SSD / HDD)
+                is_hdd = "HDD" in tipo_disco.upper()
+                type_bg = "#F59E0B" if is_hdd else t["primary_soft"]
+                type_fg = "#0F172A" if is_hdd else t["primary"]
                 ctk.CTkLabel(
-                    health_row,
-                    text=f"  {saude_txt}  ",
-                    font=("Segoe UI", 11, "bold"),
-                    text_color=badge_fg,
-                    fg_color=badge_bg,
-                    corner_radius=6,
-                    height=22,
+                    health_row, text=f"  {tipo_disco}  ", font=("Segoe UI", 10, "bold"),
+                    text_color=type_fg, fg_color=type_bg, corner_radius=6, height=22,
+                ).pack(side="left", padx=(0, 8))
+
+                ctk.CTkLabel(
+                    health_row, text=f"  {saude_txt}  ", font=("Segoe UI", 11, "bold"),
+                    text_color=badge_fg, fg_color=badge_bg, corner_radius=6, height=22,
                 ).pack(side="left")
 
                 if smart_det and smart_det != saude_txt:
@@ -1352,13 +1464,8 @@ class MoreiraSpecApp(ctk.CTk):
                     sub_bg = "#475569" if is_admin_hint else t["primary_soft"]
                     sub_fg = "#F8FAFC" if is_admin_hint else t["primary"]
                     ctk.CTkLabel(
-                        health_row,
-                        text=f"  {smart_det}  ",
-                        font=("Segoe UI", 10, "bold"),
-                        text_color=sub_fg,
-                        fg_color=sub_bg,
-                        corner_radius=6,
-                        height=22,
+                        health_row, text=f"  {smart_det}  ", font=("Segoe UI", 10, "bold"),
+                        text_color=sub_fg, fg_color=sub_bg, corner_radius=6, height=22,
                     ).pack(side="left", padx=(8, 0))
 
                 ctk.CTkLabel(
@@ -1370,17 +1477,11 @@ class MoreiraSpecApp(ctk.CTk):
                 ).pack(fill="x", padx=14, pady=(0, 10))
             self._add_card_bottom_spacer(card_disks)
 
-        card_parts = self._create_card(
-            "Partições e Espaço em Disco",
-            badge_text=f"{len(specs.particoes)} partição(ões)",
-        )
+        card_parts = self._create_card("Partições e Espaço em Disco", badge_text=f"{len(specs.particoes)} partição(ões)")
         if not specs.particoes:
             ctk.CTkLabel(
-                card_parts,
-                text="Nenhuma partição acessível encontrada.",
-                font=("Segoe UI", 12),
-                text_color=t["text_muted"],
-                anchor="w",
+                card_parts, text="Nenhuma partição acessível encontrada.", font=("Segoe UI", 12),
+                text_color=t["text_muted"], anchor="w",
             ).pack(fill="x", padx=18, pady=(4, 16))
         else:
             for part in specs.particoes:
@@ -1397,10 +1498,11 @@ class MoreiraSpecApp(ctk.CTk):
                 continue
             live_k = "uptime_lbl" if chave == "Tempo Ligado (Uptime)" else None
             self._add_kv_row(card_sys, chave, valor, live_key=live_k)
+        self._add_kv_row(card_sys, "Status Reinicialização", str(specs.reinicializacao.get("badge", "OK")))
         self._add_card_bottom_spacer(card_sys)
 
     # ------------------------------------------------------------------
-    # Nova Seção: Coleta Diária (TI / Inventário de Máquinas)
+    # Seção: Inventário & Coleta Diária (TI)
     # ------------------------------------------------------------------
     def _refresh_schedule_status_async(self) -> None:
         def _worker() -> None:
@@ -1411,62 +1513,134 @@ class MoreiraSpecApp(ctk.CTk):
 
     def _on_schedule_status_loaded(self, status: dict[str, Any]) -> None:
         self._schedule_status = status
-        if self.current_section == "coleta_diaria" and not self.is_loading and self.specs is not None:
+        if self.current_section == "inventario" and not self.is_loading and self.specs is not None:
             self._render_current_section()
 
-    def _render_coleta_diaria(self, specs: HardwareSpecs) -> None:
+    def _get_current_inventory_meta(self) -> dict[str, str]:
+        """Obtém etiquetas de inventário (Cliente/Setor/Patrimônio/Responsável) atuais."""
+        cfg = self._schedule_cfg
+        meta = {
+            "cliente": str(cfg.get("cliente", "")),
+            "setor": str(cfg.get("setor", "")),
+            "patrimonio": str(cfg.get("patrimonio", "")),
+            "responsavel": str(cfg.get("responsavel", "")),
+        }
+        for field_key, attr_name in (
+            ("cliente", "meta_cliente_entry"),
+            ("setor", "meta_setor_entry"),
+            ("patrimonio", "meta_patrimonio_entry"),
+            ("responsavel", "meta_resp_entry"),
+        ):
+            widget = getattr(self, attr_name, None)
+            if widget is not None:
+                try:
+                    if widget.winfo_exists():
+                        meta[field_key] = widget.get().strip()
+                except Exception:
+                    pass
+        return meta
+
+    def _render_inventario(self, specs: HardwareSpecs) -> None:
         t = self.theme
         cfg = self._schedule_cfg
         ativo = bool(self._schedule_status.get("ativo"))
 
-        # 1. Card de Alertas da Máquina Atual
-        alertas = detectar_alertas(specs)
-        alert_card = self._create_card(
-            "Monitoramento de Alertas da Máquina",
-            badge_text=f"{len(alertas)} alerta(s)" if alertas else "Tudo OK",
-        )
-        if not alertas:
-            ctk.CTkLabel(
-                alert_card,
-                text="●  Nenhum alerta crítico de disco, temperatura ou memória detectado nesta máquina.",
-                font=("Segoe UI", 12, "bold"),
-                text_color=t["success"],
-                anchor="w",
-            ).pack(fill="x", padx=18, pady=(4, 14))
-        else:
-            for item in alertas:
-                ctk.CTkLabel(
-                    alert_card,
-                    text=f"▲  {item}",
-                    font=("Segoe UI", 12, "bold"),
-                    text_color=t["warning"],
-                    anchor="w",
-                ).pack(fill="x", padx=18, pady=3)
-            self._add_card_bottom_spacer(alert_card)
+        # 1. Card de Etiquetas de Levantamento de Inventário + Exportação Rápida
+        meta_card = self._create_card("Levantamento de Inventário (Opcional para Excel / TXT / Consolidação)")
+        grid_f = ctk.CTkFrame(meta_card, fg_color="transparent")
+        grid_f.pack(fill="x", padx=18, pady=(2, 10))
+        grid_f.grid_columnconfigure(0, weight=1)
+        grid_f.grid_columnconfigure(1, weight=1)
 
-        # 2. Card de Configuração e Agendamento Diário
+        def _labeled_entry(parent: ctk.CTkFrame, r: int, c: int, lbl: str, val: str, placeholder: str) -> ctk.CTkEntry:
+            cell = ctk.CTkFrame(parent, fg_color="transparent")
+            cell.grid(row=r, column=c, sticky="ew", padx=(0, 10) if c == 0 else (10, 0), pady=4)
+            ctk.CTkLabel(cell, text=lbl, font=("Segoe UI", 11, "bold"), text_color=t["text_muted"], anchor="w").pack(fill="x")
+            ent = ctk.CTkEntry(
+                cell, fg_color=t["surface_alt"], border_color=t["border"],
+                text_color=t["text"], font=("Segoe UI", 12), height=32, placeholder_text=placeholder,
+            )
+            if val:
+                ent.insert(0, val)
+            ent.pack(fill="x", pady=(2, 0))
+            return ent
+
+        self.meta_cliente_entry = _labeled_entry(grid_f, 0, 0, "Cliente / Empresa", str(cfg.get("cliente", "")), "Ex.: Empresa ABC ou Matriz")
+        self.meta_setor_entry = _labeled_entry(grid_f, 0, 1, "Setor / Localização", str(cfg.get("setor", "")), "Ex.: Financeiro / Recepção")
+        self.meta_patrimonio_entry = _labeled_entry(grid_f, 1, 0, "Patrimônio / Etiqueta", str(cfg.get("patrimonio", "")), "Ex.: PAT-00142 ou LOC-09")
+        self.meta_resp_entry = _labeled_entry(grid_f, 1, 1, "Responsável / Observação", str(cfg.get("responsavel", "")), "Ex.: Maria Silva / Locação")
+
+        quick_row = ctk.CTkFrame(meta_card, fg_color="transparent")
+        quick_row.pack(fill="x", padx=18, pady=(4, 14))
+
+        ctk.CTkButton(
+            quick_row,
+            text="＋ Adicionar ao Excel Consolidado (.xlsx)",
+            font=("Segoe UI", 12, "bold"),
+            fg_color="#0284C7",
+            hover_color="#0369A1",
+            text_color="#FFFFFF",
+            height=36,
+            command=self._consolidate_to_excel,
+        ).pack(side="left", padx=(0, 8))
+
+        ctk.CTkButton(
+            quick_row,
+            text="Salvar Excel Individual (.xlsx)",
+            font=("Segoe UI", 12, "bold"),
+            fg_color=t["surface_alt"],
+            hover_color=t["nav_hover"],
+            border_width=1,
+            border_color=t["border"],
+            text_color=t["text"],
+            height=36,
+            command=self._export_excel,
+        ).pack(side="left", padx=(0, 8))
+
+        ctk.CTkButton(
+            quick_row,
+            text="Salvar TXT (.txt)",
+            font=("Segoe UI", 12, "bold"),
+            fg_color=t["surface_alt"],
+            hover_color=t["nav_hover"],
+            border_width=1,
+            border_color=t["border"],
+            text_color=t["primary"],
+            height=36,
+            command=self._export_txt,
+        ).pack(side="left", padx=(0, 8))
+
+        ctk.CTkButton(
+            quick_row,
+            text="⬇ Salvar PDF (.pdf)",
+            font=("Segoe UI", 12, "bold"),
+            fg_color=t["action"],
+            hover_color=t["action_hover"],
+            text_color="#FFFFFF",
+            height=36,
+            command=self._export_pdf,
+        ).pack(side="left")
+
+        # 2. Card de Coleta Diária Automática
         sched_card = self._create_card(
             "Coleta Diária Automática (Agendador do Windows)",
             badge_text="ATIVO" if ativo else "INATIVO",
         )
 
         status_row = ctk.CTkFrame(sched_card, fg_color=t["surface_alt"], corner_radius=10, border_width=1, border_color=t["border"])
-        status_row.pack(fill="x", padx=18, pady=(4, 12))
-
+        status_row.pack(fill="x", padx=18, pady=(4, 10))
         st_color = "#10B981" if ativo else "#64748B"
-        st_text = f"Tarefa '{TASK_NAME}': {self._schedule_status.get('detalhe', '')}"
         ctk.CTkLabel(
             status_row,
-            text=f"●  {st_text}",
+            text=f"●  Tarefa '{TASK_NAME}': {self._schedule_status.get('detalhe', '')}",
             font=("Segoe UI", 12, "bold"),
             text_color=st_color,
             anchor="w",
-        ).pack(side="left", padx=14, pady=10)
+        ).pack(side="left", padx=14, pady=9)
 
-        # Pasta de destino (local ou rede \\SERVIDOR\Compartilhamento)
         ctk.CTkLabel(
             sched_card,
-            text="Pasta de Destino (aceita pasta local ou rede \\\\SERVIDOR\\Inventario):",
+            text="Pasta de Destino (aceita pasta local, pendrive, OneDrive ou rede \\\\SERVIDOR\\Inventario):",
             font=("Segoe UI", 12, "bold"),
             text_color=t["text_muted"],
             anchor="w",
@@ -1476,176 +1650,98 @@ class MoreiraSpecApp(ctk.CTk):
         dir_row.pack(fill="x", padx=18, pady=(0, 10))
 
         self.inv_dir_entry = ctk.CTkEntry(
-            dir_row,
-            fg_color=t["surface_alt"],
-            border_color=t["border"],
-            text_color=t["text"],
-            font=("Segoe UI", 12),
-            height=36,
+            dir_row, fg_color=t["surface_alt"], border_color=t["border"],
+            text_color=t["text"], font=("Segoe UI", 12), height=34,
         )
         self.inv_dir_entry.insert(0, str(cfg.get("pasta", "")))
         self.inv_dir_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         ctk.CTkButton(
-            dir_row,
-            text="Escolher Pasta",
-            font=("Segoe UI", 12, "bold"),
-            fg_color=t["surface_alt"],
-            hover_color=t["nav_hover"],
-            border_width=1,
-            border_color=t["border"],
-            text_color=t["text"],
-            height=36,
-            width=125,
-            command=self._choose_inventory_dir,
+            dir_row, text="Escolher Pasta", font=("Segoe UI", 12, "bold"),
+            fg_color=t["surface_alt"], hover_color=t["nav_hover"], border_width=1, border_color=t["border"],
+            text_color=t["text"], height=34, width=120, command=self._choose_inventory_dir,
         ).pack(side="left")
 
-        # Horário + Retenção
         opts_row = ctk.CTkFrame(sched_card, fg_color="transparent")
         opts_row.pack(fill="x", padx=18, pady=(0, 10))
 
-        ctk.CTkLabel(
-            opts_row, text="Horário diário (HH:MM):", font=("Segoe UI", 12, "bold"), text_color=t["text_muted"]
-        ).pack(side="left", padx=(0, 8))
-
+        ctk.CTkLabel(opts_row, text="Horário diário (HH:MM):", font=("Segoe UI", 12, "bold"), text_color=t["text_muted"]).pack(side="left", padx=(0, 8))
         self.inv_time_entry = ctk.CTkEntry(
-            opts_row,
-            width=84,
-            height=34,
-            fg_color=t["surface_alt"],
-            border_color=t["border"],
-            text_color=t["text"],
-            font=("Segoe UI", 12),
+            opts_row, width=80, height=32, fg_color=t["surface_alt"], border_color=t["border"], text_color=t["text"], font=("Segoe UI", 12)
         )
         self.inv_time_entry.insert(0, str(cfg.get("horario", "09:00")))
-        self.inv_time_entry.pack(side="left", padx=(0, 22))
+        self.inv_time_entry.pack(side="left", padx=(0, 20))
 
-        ctk.CTkLabel(
-            opts_row, text="Manter histórico (dias):", font=("Segoe UI", 12, "bold"), text_color=t["text_muted"]
-        ).pack(side="left", padx=(0, 8))
-
+        ctk.CTkLabel(opts_row, text="Manter histórico (dias):", font=("Segoe UI", 12, "bold"), text_color=t["text_muted"]).pack(side="left", padx=(0, 8))
         self.inv_retention_entry = ctk.CTkEntry(
-            opts_row,
-            width=72,
-            height=34,
-            fg_color=t["surface_alt"],
-            border_color=t["border"],
-            text_color=t["text"],
-            font=("Segoe UI", 12),
+            opts_row, width=68, height=32, fg_color=t["surface_alt"], border_color=t["border"], text_color=t["text"], font=("Segoe UI", 12)
         )
         self.inv_retention_entry.insert(0, str(cfg.get("retencao_dias", 30)))
         self.inv_retention_entry.pack(side="left")
 
-        # Checkboxes de formato
         fmt_row = ctk.CTkFrame(sched_card, fg_color="transparent")
-        fmt_row.pack(fill="x", padx=18, pady=(2, 14))
+        fmt_row.pack(fill="x", padx=18, pady=(2, 12))
 
         self.inv_var_json = ctk.BooleanVar(value=bool(cfg.get("formato_json", True)))
         self.inv_var_csv = ctk.BooleanVar(value=bool(cfg.get("formato_csv", True)))
+        self.inv_var_xlsx = ctk.BooleanVar(value=bool(cfg.get("formato_xlsx", True)))
+        self.inv_var_txt = ctk.BooleanVar(value=bool(cfg.get("formato_txt", False)))
         self.inv_var_pdf = ctk.BooleanVar(value=bool(cfg.get("formato_pdf", False)))
 
-        ctk.CTkCheckBox(
-            fmt_row, text="JSON (Snapshot + Diff de Hardware)", variable=self.inv_var_json,
-            font=("Segoe UI", 12), text_color=t["text"], fg_color=t["primary"], border_color=t["border"],
-        ).pack(side="left", padx=(0, 18))
+        for txt_cb, var_cb in (
+            ("JSON (v2)", self.inv_var_json),
+            ("CSV", self.inv_var_csv),
+            ("Excel (.xlsx)", self.inv_var_xlsx),
+            ("TXT", self.inv_var_txt),
+            ("PDF", self.inv_var_pdf),
+        ):
+            ctk.CTkCheckBox(
+                fmt_row, text=txt_cb, variable=var_cb, font=("Segoe UI", 12),
+                text_color=t["text"], fg_color=t["primary"], border_color=t["border"],
+            ).pack(side="left", padx=(0, 14))
 
-        ctk.CTkCheckBox(
-            fmt_row, text="CSV Consolidado (Excel PT-BR)", variable=self.inv_var_csv,
-            font=("Segoe UI", 12), text_color=t["text"], fg_color=t["primary"], border_color=t["border"],
-        ).pack(side="left", padx=(0, 18))
-
-        ctk.CTkCheckBox(
-            fmt_row, text="PDF Diário", variable=self.inv_var_pdf,
-            font=("Segoe UI", 12), text_color=t["text"], fg_color=t["primary"], border_color=t["border"],
-        ).pack(side="left")
-
-        # Botões de ação
         btn_row = ctk.CTkFrame(sched_card, fg_color="transparent")
         btn_row.pack(fill="x", padx=18, pady=(0, 14))
 
         self.btn_run_inv_now = ctk.CTkButton(
-            btn_row,
-            text="▶  Executar Coleta Agora",
-            font=("Segoe UI", 12, "bold"),
-            fg_color="#10B981",
-            hover_color="#059669",
-            text_color="#FFFFFF",
-            height=38,
+            btn_row, text="▶ Executar Coleta Agora", font=("Segoe UI", 12, "bold"),
+            fg_color="#10B981", hover_color="#059669", text_color="#FFFFFF", height=36,
             command=self._run_inventory_now,
         )
         self.btn_run_inv_now.pack(side="left", padx=(0, 8))
 
         ctk.CTkButton(
-            btn_row,
-            text="Ativar Coleta Diária",
-            font=("Segoe UI", 12, "bold"),
-            fg_color=t["action"],
-            hover_color=t["action_hover"],
-            text_color="#FFFFFF",
-            height=38,
+            btn_row, text="Ativar Coleta Diária", font=("Segoe UI", 12, "bold"),
+            fg_color=t["action"], hover_color=t["action_hover"], text_color="#FFFFFF", height=36,
             command=self._enable_daily_schedule,
         ).pack(side="left", padx=(0, 8))
 
         ctk.CTkButton(
-            btn_row,
-            text="Desativar Agendamento",
-            font=("Segoe UI", 12, "bold"),
-            fg_color=t["surface_alt"],
-            hover_color=t["nav_hover"],
-            border_width=1,
-            border_color=t["border"],
-            text_color=t["text"],
-            height=38,
-            command=self._disable_daily_schedule,
+            btn_row, text="Desativar", font=("Segoe UI", 12, "bold"),
+            fg_color=t["surface_alt"], hover_color=t["nav_hover"], border_width=1, border_color=t["border"],
+            text_color=t["text"], height=36, width=96, command=self._disable_daily_schedule,
         ).pack(side="left", padx=(0, 8))
 
         ctk.CTkButton(
-            btn_row,
-            text="Abrir Pasta",
-            font=("Segoe UI", 12, "bold"),
-            fg_color=t["surface_alt"],
-            hover_color=t["nav_hover"],
-            border_width=1,
-            border_color=t["border"],
-            text_color=t["primary"],
-            height=38,
-            width=110,
-            command=self._open_inventory_folder,
+            btn_row, text="Abrir Pasta", font=("Segoe UI", 12, "bold"),
+            fg_color=t["surface_alt"], hover_color=t["nav_hover"], border_width=1, border_color=t["border"],
+            text_color=t["primary"], height=36, width=102, command=self._open_inventory_folder,
         ).pack(side="right")
 
-        # 3. Card informativo de implantação em massa (GPO / Rede / Modo Silencioso)
-        cli_card = self._create_card("Implantação em Massa (Modo Ultraleve sem Interface)")
-        ctk.CTkLabel(
-            cli_card,
-            text=(
-                "Para controlar várias máquinas em rede (via GPO, Intune ou script de logon), "
-                "execute o MoreiraSpec.exe em modo silencioso — ele não carrega a interface gráfica, "
-                "usa pouquíssima RAM e consolida todas as máquinas no mesmo inventario_atual.csv:"
-            ),
-            font=("Segoe UI", 12),
-            text_color=t["text_muted"],
-            anchor="w",
-            justify="left",
-            wraplength=760,
-        ).pack(fill="x", padx=18, pady=(2, 8))
-
-        cmd_sample = (
-            'MoreiraSpec.exe --coleta-silenciosa --pasta "\\\\SERVIDOR\\InventarioTI" '
-            '--formato json,csv --retencao 30'
-        )
+        # 3. Card CLI implantação em massa
+        cli_card = self._create_card("Implantação em Massa (Modo Silencioso sem Interface)")
         cmd_box = ctk.CTkEntry(
-            cli_card,
-            fg_color=t["surface_alt"],
-            border_color=t["border"],
-            text_color=t["primary"],
-            font=("Consolas", 11),
-            height=34,
+            cli_card, fg_color=t["surface_alt"], border_color=t["border"],
+            text_color=t["primary"], font=("Consolas", 11), height=34,
         )
-        cmd_box.insert(0, cmd_sample)
+        cmd_box.insert(
+            0,
+            'MoreiraSpec.exe --coleta-silenciosa --pasta "\\\\SERVIDOR\\InventarioTI" --formato json,xlsx,csv --retencao 30',
+        )
         cmd_box.configure(state="readonly")
-        cmd_box.pack(fill="x", padx=18, pady=(0, 14))
+        cmd_box.pack(fill="x", padx=18, pady=(2, 14))
 
-    def _collect_inventory_form(self) -> tuple[str, str, set[str], int]:
+    def _collect_inventory_form(self) -> tuple[str, str, set[str], int, dict[str, str]]:
         pasta = validate_output_dir(self.inv_dir_entry.get())
         horario = validate_schedule_time(self.inv_time_entry.get())
         try:
@@ -1660,21 +1756,29 @@ class MoreiraSpecApp(ctk.CTk):
             formatos.add("json")
         if self.inv_var_csv.get():
             formatos.add("csv")
+        if self.inv_var_xlsx.get():
+            formatos.add("xlsx")
+        if self.inv_var_txt.get():
+            formatos.add("txt")
         if self.inv_var_pdf.get():
             formatos.add("pdf")
         if not formatos:
-            raise ValueError("Selecione pelo menos um formato de saída (JSON, CSV ou PDF).")
+            raise ValueError("Selecione pelo menos um formato de saída.")
 
+        meta = self._get_current_inventory_meta()
         self._schedule_cfg = {
             "pasta": pasta,
             "horario": horario,
             "formato_json": "json" in formatos,
             "formato_csv": "csv" in formatos,
+            "formato_xlsx": "xlsx" in formatos,
+            "formato_txt": "txt" in formatos,
             "formato_pdf": "pdf" in formatos,
             "retencao_dias": retencao,
+            **meta,
         }
         save_schedule_config(self._schedule_cfg)
-        return pasta, horario, formatos, retencao
+        return pasta, horario, formatos, retencao, meta
 
     def _choose_inventory_dir(self) -> None:
         chosen = filedialog.askdirectory(title="Selecione a Pasta de Inventário")
@@ -1686,7 +1790,7 @@ class MoreiraSpecApp(ctk.CTk):
         if self._inventory_busy:
             return
         try:
-            pasta, _, formatos, retencao = self._collect_inventory_form()
+            pasta, _, formatos, retencao, meta = self._collect_inventory_form()
         except ValueError as exc:
             messagebox.showwarning("Configuração Inválida", str(exc))
             return
@@ -1701,6 +1805,7 @@ class MoreiraSpecApp(ctk.CTk):
                     specs=self.specs,
                     formatos=formatos,
                     retencao_dias=retencao,
+                    inventario_meta=meta,
                 )
                 self.after(0, lambda: self._on_inventory_now_done(res, None))
             except Exception as exc:
@@ -1712,7 +1817,7 @@ class MoreiraSpecApp(ctk.CTk):
         self._inventory_busy = False
         try:
             if self.btn_run_inv_now.winfo_exists():
-                self.btn_run_inv_now.configure(state="normal", text="▶  Executar Coleta Agora")
+                self.btn_run_inv_now.configure(state="normal", text="▶ Executar Coleta Agora")
         except Exception:
             pass
 
@@ -1733,7 +1838,7 @@ class MoreiraSpecApp(ctk.CTk):
 
     def _enable_daily_schedule(self) -> None:
         try:
-            pasta, horario, formatos, retencao = self._collect_inventory_form()
+            pasta, horario, formatos, retencao, _ = self._collect_inventory_form()
         except ValueError as exc:
             messagebox.showwarning("Configuração Inválida", str(exc))
             return
@@ -1763,13 +1868,30 @@ class MoreiraSpecApp(ctk.CTk):
             messagebox.showerror("Erro ao Abrir Pasta", f"Não foi possível abrir a pasta:\n{exc}")
 
     # ------------------------------------------------------------------
-    # GitHub & Verificação de Atualizações
+    # Manual Local & Verificação Silenciosa de Atualizações
     # ------------------------------------------------------------------
-    def _open_github_repo(self) -> None:
+    def _open_whatsapp_contact(self) -> None:
         try:
-            webbrowser.open(GITHUB_REPO_URL)
+            webbrowser.open(APP_WHATSAPP_URL)
         except Exception:
-            pass
+            messagebox.showinfo(
+                "Contato do Desenvolvedor",
+                "Desenvolvedor e Proprietário: Lucas Ramos Moreira\n"
+                "WhatsApp: (31) 99496-1568",
+            )
+
+    def _open_manual(self) -> None:
+        manual_file = resource_path(os.path.join("docs", "manual.html"))
+        if os.path.isfile(manual_file):
+            try:
+                webbrowser.open(f"file:///{manual_file.replace(os.sep, '/')}")
+                return
+            except Exception:
+                pass
+        messagebox.showinfo(
+            "Manual de Uso",
+            "O arquivo de documentação local (docs/manual.html) não foi encontrado.",
+        )
 
     def _check_for_updates(self) -> None:
         if self._checking_updates:
@@ -1798,30 +1920,33 @@ class MoreiraSpecApp(ctk.CTk):
         status = result.get("status")
         if status == "update_available":
             latest = result.get("latest_version", "")
-            url = result.get("url", GITHUB_RELEASES_URL)
-            abrir = messagebox.askyesno(
+            download_url = result.get("download_url", "")
+            if not download_url:
+                messagebox.showinfo(
+                    "Atualização Disponível",
+                    f"A versão v{latest} do {APP_NAME} já está disponível!\n"
+                    f"Em breve o instalador direto estará disponível para download.",
+                )
+                return
+
+            baixar = messagebox.askyesno(
                 "Atualização Disponível",
                 f"Uma nova versão do {APP_NAME} está disponível!\n\n"
                 f"Versão instalada: v{APP_VERSION}\n"
                 f"Nova versão: v{latest}\n\n"
-                f"Deseja abrir a página de Releases no GitHub para baixar o novo executável?",
+                f"Deseja baixar o novo executável diretamente agora?",
             )
-            if abrir:
-                try:
-                    webbrowser.open(url)
-                except Exception:
-                    pass
-        elif status == "up_to_date":
-            messagebox.showinfo(
-                "Atualizações",
-                f"Você está usando a versão mais recente! (v{APP_VERSION})",
-            )
-        elif status == "no_release":
-            messagebox.showinfo(
-                "Atualizações",
-                f"Você está usando a versão mais recente! (v{APP_VERSION})\n"
-                f"(Nenhuma release oficial publicada ainda no GitHub.)",
-            )
+            if baixar:
+                dest_path = filedialog.asksaveasfilename(
+                    defaultextension=".exe",
+                    initialfile=f"MoreiraSpec_v{latest}.exe",
+                    filetypes=[("Executável Windows", "*.exe")],
+                    title="Salvar Nova Versão do Moreira Spec",
+                )
+                if dest_path:
+                    self._download_update_async(download_url, dest_path, latest)
+        elif status in ("up_to_date", "no_release"):
+            messagebox.showinfo("Atualizações", f"Você está usando a versão mais recente! (v{APP_VERSION})")
         else:
             messagebox.showinfo(
                 "Verificar Atualizações",
@@ -1829,8 +1954,57 @@ class MoreiraSpecApp(ctk.CTk):
                 "Verifique sua conexão com a internet ou tente novamente mais tarde.",
             )
 
+    def _download_update_async(self, url: str, dest_path: str, version_str: str) -> None:
+        try:
+            if self.btn_check_updates.winfo_exists():
+                self.btn_check_updates.configure(state="disabled", text="Baixando...")
+        except Exception:
+            pass
+
+        def _worker() -> None:
+            import tempfile
+            tmp_path = ""
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": f"MoreiraSpec/{APP_VERSION}"})
+                parent = os.path.dirname(os.path.abspath(dest_path)) or "."
+                os.makedirs(parent, exist_ok=True)
+                fd, tmp_path = tempfile.mkstemp(prefix=".ms_upd_", suffix=".exe", dir=parent)
+                os.close(fd)
+                with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_path, "wb") as out:
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                os.replace(tmp_path, dest_path)
+                self.after(0, lambda: self._on_download_update_done(dest_path, version_str, None))
+            except Exception as exc:
+                if tmp_path and os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+                self.after(0, lambda err=exc: self._on_download_update_done(dest_path, version_str, err))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_download_update_done(self, dest_path: str, version_str: str, err: Exception | None) -> None:
+        try:
+            if self.btn_check_updates.winfo_exists():
+                self.btn_check_updates.configure(state="normal", text="↻  Verificar Atualizações")
+        except Exception:
+            pass
+
+        if err is not None:
+            messagebox.showerror("Erro no Download", f"Não foi possível baixar a atualização:\n{err}")
+            return
+        messagebox.showinfo(
+            "Atualização Baixada",
+            f"Moreira Spec v{version_str} baixado com sucesso em:\n{dest_path}",
+        )
+
     # ------------------------------------------------------------------
-    # Copiar Resumo para WhatsApp
+    # Exportações (WhatsApp, Excel .xlsx, Consolidado .xlsx, TXT, PDF)
     # ------------------------------------------------------------------
     def _copy_whatsapp(self) -> None:
         if self.specs is None:
@@ -1843,10 +2017,7 @@ class MoreiraSpecApp(ctk.CTk):
             self.clipboard_append(resumo_texto)
             self.update()
         except Exception as exc:
-            messagebox.showerror(
-                "Erro ao Copiar",
-                f"Não foi possível copiar para a área de transferência:\n{exc}",
-            )
+            messagebox.showerror("Erro ao Copiar", f"Não foi possível copiar para a área de transferência:\n{exc}")
             return
 
         if self._whatsapp_reset_job_id is not None:
@@ -1855,7 +2026,7 @@ class MoreiraSpecApp(ctk.CTk):
             except Exception:
                 pass
 
-        self.btn_whatsapp.configure(text="✓  Copiado!")
+        self.btn_whatsapp.configure(text="✓ Copiado!")
         self._whatsapp_reset_job_id = self.after(2000, self._reset_whatsapp_button)
 
     def _reset_whatsapp_button(self) -> None:
@@ -1866,9 +2037,73 @@ class MoreiraSpecApp(ctk.CTk):
         except Exception:
             pass
 
-    # ------------------------------------------------------------------
-    # Exportação PDF (importação tardia para manter inicialização leve)
-    # ------------------------------------------------------------------
+    def _export_excel(self) -> None:
+        if self.specs is None:
+            messagebox.showwarning("Aguarde", "Os dados de hardware ainda estão sendo carregados.")
+            return
+
+        from exporters import default_excel_filename, exportar_excel_maquina
+
+        caminho = filedialog.asksaveasfilename(
+            defaultextension=".xlsx",
+            initialfile=default_excel_filename(self.specs.hostname),
+            filetypes=[("Planilha Excel", "*.xlsx")],
+            title="Salvar Relatório Excel — Moreira Spec",
+        )
+        if not caminho:
+            return
+        try:
+            exportar_excel_maquina(self.specs, caminho, self._get_current_inventory_meta())
+            messagebox.showinfo("Excel Exportado", f"Planilha Excel salva com sucesso em:\n{caminho}")
+        except Exception as exc:
+            messagebox.showerror("Erro ao Exportar Excel", f"Não foi possível gerar o arquivo Excel:\n{exc}")
+
+    def _consolidate_to_excel(self) -> None:
+        if self.specs is None:
+            messagebox.showwarning("Aguarde", "Os dados de hardware ainda estão sendo carregados.")
+            return
+
+        from exporters import consolidar_excel_inventario
+
+        caminho = filedialog.asksaveasfilename(
+            defaultextension=".xlsx",
+            initialfile="Inventario_MoreiraSpec.xlsx",
+            filetypes=[("Planilha Excel Consolidada", "*.xlsx")],
+            title="Escolher ou Criar Planilha de Inventário Consolidado",
+        )
+        if not caminho:
+            return
+        try:
+            _, total = consolidar_excel_inventario(self.specs, caminho, self._get_current_inventory_meta())
+            messagebox.showinfo(
+                "Inventário Atualizado",
+                f"Máquina '{self.specs.hostname}' adicionada/atualizada com sucesso!\n\n"
+                f"Planilha: {caminho}\nTotal de máquinas no inventário: {total}",
+            )
+        except Exception as exc:
+            messagebox.showerror("Erro ao Consolidar Excel", f"Não foi possível atualizar a planilha:\n{exc}")
+
+    def _export_txt(self) -> None:
+        if self.specs is None:
+            messagebox.showwarning("Aguarde", "Os dados de hardware ainda estão sendo carregados.")
+            return
+
+        from exporters import default_txt_filename, exportar_txt_relatorio
+
+        caminho = filedialog.asksaveasfilename(
+            defaultextension=".txt",
+            initialfile=default_txt_filename(self.specs.hostname),
+            filetypes=[("Arquivo de Texto", "*.txt")],
+            title="Salvar Relatório TXT — Moreira Spec",
+        )
+        if not caminho:
+            return
+        try:
+            exportar_txt_relatorio(self.specs, caminho, self._get_current_inventory_meta())
+            messagebox.showinfo("TXT Exportado", f"Relatório em texto salvo com sucesso em:\n{caminho}")
+        except Exception as exc:
+            messagebox.showerror("Erro ao Exportar TXT", f"Não foi possível gerar o arquivo TXT:\n{exc}")
+
     def _export_pdf(self) -> None:
         if self.specs is None:
             messagebox.showwarning("Aguarde", "Os dados de hardware ainda estão sendo carregados.")
@@ -1884,18 +2119,11 @@ class MoreiraSpecApp(ctk.CTk):
         )
         if not caminho:
             return
-
         try:
             exportar_relatorio_pdf(self.specs, caminho)
-            messagebox.showinfo(
-                "Relatório Exportado",
-                f"Relatório PDF salvo com sucesso em:\n{caminho}",
-            )
+            messagebox.showinfo("Relatório Exportado", f"Relatório PDF salvo com sucesso em:\n{caminho}")
         except Exception as exc:
-            messagebox.showerror(
-                "Erro ao Exportar PDF",
-                f"Não foi possível gerar o relatório PDF:\n{exc}",
-            )
+            messagebox.showerror("Erro ao Exportar PDF", f"Não foi possível gerar o relatório PDF:\n{exc}")
 
 
 if __name__ == "__main__":
