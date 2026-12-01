@@ -110,6 +110,7 @@ from hardware import (  # noqa: E402
     avaliar_reinicializacao,
     coletar_especificacoes,
     formatar_resumo_whatsapp,
+    gerar_payload_qrcode,
     get_live_metrics,
 )
 from inventory import (  # noqa: E402
@@ -350,6 +351,9 @@ class MoreiraSpecApp(ctk.CTk):
         self._schedule_status: dict[str, Any] = {"ativo": False, "detalhe": "Verificando..."}
         self._inventory_busy = False
         self._checking_updates = False
+        self._qr_pil_image: Image.Image | None = None
+        self._qr_ctk_image: ctk.CTkImage | None = None
+        self._qr_zoom_win: ctk.CTkToplevel | None = None
 
         self._apply_window_icon()
         self.after(250, self._apply_window_icon)
@@ -448,7 +452,7 @@ class MoreiraSpecApp(ctk.CTk):
                 nav_container,
                 text=f"  {badge}   {label}",
                 anchor="w",
-                height=32,
+                height=28,
                 corner_radius=8,
                 font=("Segoe UI", 12, "bold"),
                 fg_color="transparent",
@@ -458,6 +462,48 @@ class MoreiraSpecApp(ctk.CTk):
             )
             btn.pack(fill="x", pady=1)
             self.nav_buttons[key] = btn
+
+        # Card do QR Code na barra lateral esquerda (para leitura via App Android)
+        self.qr_card = ctk.CTkFrame(
+            sidebar_inner,
+            fg_color=t["surface_alt"],
+            corner_radius=10,
+            border_width=1,
+            border_color=t["border"],
+        )
+        self.qr_card.pack(fill="x", padx=14, pady=(8, 4))
+
+        ctk.CTkLabel(
+            self.qr_card,
+            text="QR Code Inventário (App)",
+            font=("Segoe UI", 10, "bold"),
+            text_color=t["primary"],
+        ).pack(pady=(6, 4))
+
+        self.qr_image_lbl = ctk.CTkLabel(
+            self.qr_card,
+            text="Gerando QR...",
+            font=("Segoe UI", 10),
+            text_color=t["text_muted"],
+            width=112,
+            height=112,
+            cursor="hand2",
+        )
+        self.qr_image_lbl.pack(pady=(0, 2))
+        self.qr_image_lbl.bind("<Button-1>", lambda _e: self._open_qr_zoom())
+
+        self.btn_qr_zoom = ctk.CTkButton(
+            self.qr_card,
+            text="Ampliar QR Code",
+            font=("Segoe UI", 10, "bold"),
+            fg_color="transparent",
+            hover_color=t["nav_hover"],
+            text_color=t["text_muted"],
+            height=22,
+            corner_radius=6,
+            command=self._open_qr_zoom,
+        )
+        self.btn_qr_zoom.pack(fill="x", padx=10, pady=(0, 6))
 
         # Rodapé da sidebar
         sidebar_footer = ctk.CTkFrame(sidebar_inner, fg_color="transparent")
@@ -651,6 +697,7 @@ class MoreiraSpecApp(ctk.CTk):
             self._set_export_buttons_state("disabled")
             self._render_loading_state()
         elif self.specs is not None:
+            self._update_sidebar_qr(self.specs)
             self._render_current_section()
 
     def _select_section(self, section_key: str) -> None:
@@ -712,7 +759,83 @@ class MoreiraSpecApp(ctk.CTk):
         self._set_export_buttons_state("normal")
         eq_tipo = specs.equipamento.get("Tipo", "PC")
         self.footer_info_lbl.configure(text=f"v{APP_VERSION}  •  {eq_tipo}: {specs.hostname}")
+        self._update_sidebar_qr(specs)
         self._render_current_section()
+
+    # ------------------------------------------------------------------
+    # QR Code Inventário (Leitura por App Android)
+    # ------------------------------------------------------------------
+    def _update_sidebar_qr(self, specs: HardwareSpecs) -> None:
+        try:
+            import qrcode
+
+            payload = gerar_payload_qrcode(specs)
+            qr = qrcode.QRCode(
+                version=None,
+                error_correction=qrcode.constants.ERROR_CORRECT_L,
+                box_size=6,
+                border=2,
+            )
+            qr.add_data(payload)
+            qr.make(fit=True)
+            pil_img = qr.make_image(fill_color="#0F172A", back_color="#FFFFFF").convert("RGB")
+            self._qr_pil_image = pil_img
+            self._qr_ctk_image = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(112, 112))
+            if hasattr(self, "qr_image_lbl") and self.qr_image_lbl.winfo_exists():
+                self.qr_image_lbl.configure(text="", image=self._qr_ctk_image)
+        except Exception:
+            if hasattr(self, "qr_image_lbl") and self.qr_image_lbl.winfo_exists():
+                self.qr_image_lbl.configure(text="QR indisponível", image=None)
+
+    def _open_qr_zoom(self) -> None:
+        if self.specs is None or self._qr_pil_image is None:
+            return
+        if self._qr_zoom_win is not None:
+            try:
+                if self._qr_zoom_win.winfo_exists():
+                    self._qr_zoom_win.focus()
+                    return
+            except Exception:
+                pass
+
+        t = self.theme
+        win = ctk.CTkToplevel(self)
+        win.title(f"QR Code — {self.specs.hostname}")
+        win.geometry("380x440")
+        win.resizable(False, False)
+        win.configure(fg_color=t["bg"])
+        win.transient(self)
+        self._qr_zoom_win = win
+
+        ctk.CTkLabel(
+            win,
+            text=f"{self.specs.hostname} ({self.specs.equipamento.get('Tipo', 'PC')})",
+            font=("Segoe UI", 16, "bold"),
+            text_color=t["primary"],
+        ).pack(pady=(18, 4))
+
+        ctk.CTkLabel(
+            win,
+            text="Aponte a câmera do app no celular para capturar os dados",
+            font=("Segoe UI", 11),
+            text_color=t["text_muted"],
+        ).pack(pady=(0, 12))
+
+        large_img = ctk.CTkImage(light_image=self._qr_pil_image, dark_image=self._qr_pil_image, size=(290, 290))
+        lbl = ctk.CTkLabel(win, text="", image=large_img)
+        lbl._keep_img = large_img  # evita coleta pelo GC
+        lbl.pack(pady=6)
+
+        ctk.CTkButton(
+            win,
+            text="Fechar",
+            font=("Segoe UI", 12, "bold"),
+            fg_color=t["action"],
+            hover_color=t["action_hover"],
+            height=34,
+            width=120,
+            command=win.destroy,
+        ).pack(pady=(14, 12))
 
     def _render_loading_state(self) -> None:
         t = self.theme

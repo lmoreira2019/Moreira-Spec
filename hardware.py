@@ -14,11 +14,14 @@ Coleta e analisa:
 
 from __future__ import annotations
 
+import base64
 import getpass
+import json
 import platform
 import re
 import socket
 import time
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -1885,3 +1888,69 @@ def formatar_resumo_whatsapp(specs: HardwareSpecs) -> str:
             linhas.append(f"• [{s['prioridade']}] {s['titulo']}")
 
     return "\n".join(linhas)
+
+
+def gerar_payload_qrcode(specs: HardwareSpecs) -> str:
+    """
+    Gera o protocolo compacto oficial 'MS2:<base64_zlib_json>' para leitura por
+    câmera no app Android (Moreira Spec Mobile), cabendo em 1 único QR Code.
+    """
+    if specs.discos_fisicos:
+        discos_str = " | ".join(
+            f"{d.get('Modelo', 'Disco')} [{d.get('Tipo Disco', '')}] ({d.get('Tamanho', '')}) [{d.get('Saúde', '')}]"
+            for d in specs.discos_fisicos[:3]
+        )
+    elif specs.particoes:
+        discos_str = " | ".join(
+            f"{p.get('Dispositivo', '')} {p.get('Total', '')} ({p.get('Livre', '')} livre)"
+            for p in specs.particoes[:3]
+        )
+    else:
+        discos_str = "N/A"
+
+    sugs = [
+        f"[{s.get('prioridade', '')}] {s.get('titulo', '')}"
+        for s in specs.sugestoes_upgrade
+        if s.get("prioridade") in ("ALTA", "MÉDIA")
+    ][:4]
+
+    payload_dict: dict[str, Any] = {
+        "v": "2.0",
+        "dt": specs.coletado_em,
+        "pc": specs.hostname,
+        "tp": specs.equipamento.get("Tipo", "PC"),
+        "md": specs.equipamento.get("Nome Completo", "N/A"),
+        "sn": specs.equipamento.get("Número de Série (Service Tag)", "N/A"),
+        "us": specs.equipamento.get("Usuário Atual", "N/A"),
+        "cpu": specs.cpu.get("Modelo", "N/A"),
+        "gen": specs.cpu.get("Geração", "N/A"),
+        "w11": specs.cpu.get("Compatível Windows 11", "N/A"),
+        "ram": specs.ram.get("Total Instalado", "N/A"),
+        "rp": specs.ram_perfil.get("Resumo Curto", "N/A"),
+        "gpu": " | ".join(g.get("Modelo", "N/A") for g in specs.gpus[:2]),
+        "dsk": discos_str,
+        "so": specs.sistema.get("Sistema Operacional", "Windows"),
+        "w10": 1 if (specs.suporte_so or {}).get("eh_win10") else 0,
+        "up": specs.sistema.get("Tempo Ligado (Uptime)", "N/A"),
+        "re": 1 if (specs.reinicializacao or {}).get("recomendado") else 0,
+        "sug": sugs,
+    }
+
+    raw_json = json.dumps(payload_dict, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    compressed = zlib.compress(raw_json, level=9)
+    encoded = base64.urlsafe_b64encode(compressed).decode("ascii")
+    return f"MS2:{encoded}"
+
+
+def decodificar_payload_qrcode(qr_text: str) -> dict[str, Any]:
+    """Decodifica um QR Code no formato MS2:... de volta para dicionário."""
+    text = (qr_text or "").strip()
+    if not text.startswith("MS2:"):
+        raise ValueError("Formato de QR Code inválido (esperado prefixo MS2:).")
+    b64_part = text[4:]
+    compressed = base64.urlsafe_b64decode(b64_part.encode("ascii"))
+    raw_json = zlib.decompress(compressed).decode("utf-8")
+    data = json.loads(raw_json)
+    if not isinstance(data, dict):
+        raise ValueError("Conteúdo do QR Code inválido.")
+    return data

@@ -4,7 +4,7 @@
   <p><strong>Diagnóstico de Hardware portátil e moderno para Windows, inspirado no CPU-Z.</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Vers%C3%A3o-v2.0.0-8B5CF6?style=for-the-badge" alt="Versão v2.0.0" />
+    <img src="https://img.shields.io/badge/Vers%C3%A3o-v2.1.0-8B5CF6?style=for-the-badge" alt="Versão v2.1.0" />
     <img src="https://img.shields.io/badge/Plataforma-Windows%2010%2F11-0284C7?style=for-the-badge&logo=windows&logoColor=white" alt="Windows" />
     <img src="https://img.shields.io/badge/Python-3.10%2B-38BDF8?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+" />
     <img src="https://img.shields.io/badge/Licen%C3%A7a-MIT-10B981?style=for-the-badge" alt="Licença MIT" />
@@ -17,9 +17,10 @@
 
 O **Moreira Spec** é um aplicativo desktop leve e portátil para Windows desenvolvido em Python com interface moderna em modo escuro (*Dark Mode*). Projetado tanto para usuários finais quanto para técnicos e equipes de TI, permite inspecionar rapidamente todos os componentes do computador, gerar relatórios profissionais em PDF, copiar resumos prontos para WhatsApp e automatizar a coleta diária de inventário de máquinas.
 
-### Principais Recursos (v2.0.0)
+### Principais Recursos (v2.1.0)
 
 - **Portátil (sem instalação):** roda a partir de um único executável `MoreiraSpec.exe`, ideal para pendrive ou compartilhamento em rede.
+- **QR Code para App Android (Moreira Spec Mobile):** gera um QR Code compacto (`MS2:`) na barra lateral esquerda para leitura offline pela câmera do celular, com opção de ampliar na tela e exportar inventário consolidado com fotos em `.zip`.
 - **Visual Dark Mode moderno:** paleta escura elegante com opção de alternar temas de cor (*Moreira Dark*, *Emerald Night*, *Crimson Carbon* e *Arctic Light*).
 - **Leitura completa de hardware & perfil avançado:**
   - **Resumo & Equipamento:** distingue **Notebook vs. Desktop vs. All-in-One**, mostra fabricante, modelo, versão comercial, Service Tag e saúde da bateria.
@@ -47,11 +48,11 @@ O **Moreira Spec** é um aplicativo desktop leve e portátil para Windows desenv
 
 ---
 
-## Download (Portátil — v2.0.0)
+## Download (Portátil — v2.1.0)
 
-Não precisa instalar Python para usar! Baixe o executável oficial pronto **`MoreiraSpec.exe` (v2.0.0)**:
+Não precisa instalar Python para usar! Baixe o executável oficial pronto **`MoreiraSpec.exe` (v2.1.0)**:
 
-- **[Baixar MoreiraSpec.exe (v2.0.0)](https://github.com/lmoreira2019/Moreira-Spec/releases/latest/download/MoreiraSpec.exe)**
+- **[Baixar MoreiraSpec.exe (v2.1.0)](https://github.com/lmoreira2019/Moreira-Spec/releases/latest/download/MoreiraSpec.exe)**
 - **[Ver todas as Releases](https://github.com/lmoreira2019/Moreira-Spec/releases)**
 - **[Manual de Uso Completo (Offline / Web)](docs/manual.html)**
 

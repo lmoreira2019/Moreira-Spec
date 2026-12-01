@@ -1,5 +1,6 @@
 customtkinter>=5.2.2
 Pillow>=10.0.0
+qrcode>=7.4.2
 psutil>=5.9.8
 wmi>=1.5.1
 pywin32>=306

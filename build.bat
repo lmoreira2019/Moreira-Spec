@@ -66,6 +66,7 @@ echo [3/3] Compilando MoreiraSpec.exe (executavel unico portatil)...
     --add-data "docs\manual.html;docs" ^
     --collect-all customtkinter ^
     --hidden-import=openpyxl ^
+    --hidden-import=qrcode ^
     --hidden-import=wmi ^
     --hidden-import=win32com ^
     --hidden-import=win32com.client ^
