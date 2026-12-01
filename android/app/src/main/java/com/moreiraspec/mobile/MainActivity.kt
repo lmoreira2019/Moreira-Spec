@@ -8,22 +8,27 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,6 +38,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -41,6 +48,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +100,10 @@ private val TextMuted = Color(0xFF94A3B8)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(0xFF0F172A.toInt()),
+            navigationBarStyle = SystemBarStyle.dark(0xFF1E293B.toInt()),
+        )
         super.onCreate(savedInstanceState)
         val db = InventoryDbHelper(this)
         setContent {
@@ -149,27 +161,36 @@ fun MoreiraMobileApp(db: InventoryDbHelper) {
 
     Scaffold(
         containerColor = BgNavy,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("MOREIRA SPEC", color = CyanPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("Coletor de Inventário (${machines.size} máquina(s))", color = TextMuted, fontSize = 12.sp)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CardSlate),
-                actions = {
-                    if (machines.isNotEmpty()) {
-                        TextButton(onClick = { showClearConfirm = true }) {
-                            Text("Limpar", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+            Surface(color = CardSlate) {
+                TopAppBar(
+                    modifier = Modifier.statusBarsPadding(),
+                    title = {
+                        Column {
+                            Text("MOREIRA SPEC", color = CyanPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            Text("Coletor de Inventário (${machines.size} máquina(s))", color = TextMuted, fontSize = 12.sp)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = CardSlate),
+                    actions = {
+                        if (machines.isNotEmpty()) {
+                            TextButton(onClick = { showClearConfirm = true }) {
+                                Text("Limpar", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
-                }
-            )
+                )
+            }
         },
         bottomBar = {
             Surface(color = CardSlate, tonalElevation = 4.dp) {
-                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
                     Button(
                         onClick = {
                             val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -293,64 +314,107 @@ fun MoreiraMobileApp(db: InventoryDbHelper) {
 
 @Composable
 private fun MachineListCard(machine: ScannedMachine, onDelete: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = CardSlate),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().border(1.dp, BorderSlate, RoundedCornerShape(12.dp)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, BorderSlate, RoundedCornerShape(12.dp))
+            .clickable { expanded = !expanded },
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val fotoBitmap = remember(machine.fotoPath) {
-                machine.fotoPath?.let { path ->
-                    val f = File(path)
-                    if (f.isFile) BitmapFactory.decodeFile(f.absolutePath) else null
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val fotoBitmap = remember(machine.fotoPath) {
+                    machine.fotoPath?.let { path ->
+                        val f = File(path)
+                        if (f.isFile) BitmapFactory.decodeFile(f.absolutePath) else null
+                    }
+                }
+                if (fotoBitmap != null) {
+                    Image(
+                        bitmap = fotoBitmap.asImageBitmap(),
+                        contentDescription = machine.hostname,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${machine.hostname} (${machine.tipoEquipamento})",
+                        color = CyanPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                    Text(
+                        "Cliente: ${machine.cliente.ifEmpty { "-" }}  •  Setor: ${machine.setor.ifEmpty { "-" }}",
+                        color = TextLight,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "${machine.cpu} • ${machine.ramTotal}",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                    )
+                    if (machine.ehWin10 || machine.precisaReiniciar) {
+                        Spacer(Modifier.height(4.dp))
+                        val alertMsg = buildList {
+                            if (machine.ehWin10) add("Win 10 Sem Suporte")
+                            if (machine.precisaReiniciar) add("Reiniciar")
+                        }.joinToString(" • ")
+                        Text(alertMsg, color = Color(0xFFF59E0B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Detalhes",
+                    tint = CyanPrimary,
+                )
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Remover", tint = TextMuted)
                 }
             }
-            if (fotoBitmap != null) {
-                Image(
-                    bitmap = fotoBitmap.asImageBitmap(),
-                    contentDescription = machine.hostname,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)),
-                )
-                Spacer(Modifier.width(12.dp))
-            }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "${machine.hostname} (${machine.tipoEquipamento})",
-                    color = CyanPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                )
-                Text(
-                    "Cliente: ${machine.cliente.ifEmpty { "-" }}  •  Setor: ${machine.setor.ifEmpty { "-" }}",
-                    color = TextLight,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    "${machine.cpu} • ${machine.ramTotal}",
-                    color = TextMuted,
-                    fontSize = 11.sp,
-                    maxLines = 2,
-                )
-                if (machine.ehWin10 || machine.precisaReiniciar) {
-                    Spacer(Modifier.height(4.dp))
-                    val alertMsg = buildList {
-                        if (machine.ehWin10) add("Win 10 Sem Suporte")
-                        if (machine.precisaReiniciar) add("Reiniciar")
-                    }.joinToString(" • ")
-                    Text(alertMsg, color = Color(0xFFF59E0B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            if (expanded) {
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = BorderSlate)
+                Spacer(Modifier.height(8.dp))
+                DetailLine("Equipamento", "${machine.modeloEquipamento} (Serial: ${machine.serviceTag})")
+                DetailLine("Usuário", machine.usuario)
+                DetailLine("Placa-Mãe", machine.placaMae)
+                DetailLine("BIOS", machine.bios)
+                DetailLine("CPU / Geração", "${machine.geracaoCpu} • ${machine.nucleosFreq}")
+                DetailLine("Temp. CPU / Win 11", "${machine.temperaturaCpu} • Win 11: ${machine.compativelWin11}")
+                DetailLine("RAM / Slots", "${machine.ramTotal} (${machine.ramPerfil})")
+                DetailLine("Módulos RAM", machine.ramModulos)
+                DetailLine("GPU", machine.gpu)
+                DetailLine("Discos", machine.discos)
+                DetailLine("Partições", machine.particoes)
+                DetailLine("Sistema", "${machine.sistemaOperacional} (${machine.buildSo})")
+                DetailLine("Bateria", machine.bateria)
+                DetailLine("Uptime / Coleta", "${machine.uptime} • Lido: ${machine.lidoEmCelular}")
+                if (machine.sugestoes.isNotEmpty()) {
+                    DetailLine("Sugestões", machine.sugestoes.joinToString(" | "))
                 }
-            }
-
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = "Remover", tint = TextMuted)
             }
         }
+    }
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text("$label: ", color = CyanPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = TextLight, fontSize = 11.sp)
     }
 }
 
@@ -388,12 +452,20 @@ private fun ConfirmScannedDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text("${machine.modeloEquipamento} • SN: ${machine.serviceTag}", color = TextMuted, fontSize = 12.sp)
-                Spacer(Modifier.height(4.dp))
-                Text("CPU: ${machine.cpu} (${machine.geracaoCpu})", color = TextLight, fontSize = 12.sp)
-                Text("RAM: ${machine.ramTotal} (${machine.ramPerfil})", color = TextLight, fontSize = 12.sp)
-                Text("Disco: ${machine.discos}", color = TextLight, fontSize = 12.sp)
-                Text("SO: ${machine.sistemaOperacional}", color = TextLight, fontSize = 12.sp)
+                DetailLine("Modelo / Serial", "${machine.modeloEquipamento} • SN: ${machine.serviceTag}")
+                DetailLine("Usuário", machine.usuario)
+                DetailLine("Placa-Mãe", machine.placaMae)
+                DetailLine("BIOS", machine.bios)
+                DetailLine("CPU", "${machine.cpu} (${machine.geracaoCpu} | ${machine.nucleosFreq})")
+                DetailLine("Temp / Win 11", "${machine.temperaturaCpu} • Win 11: ${machine.compativelWin11}")
+                DetailLine("RAM / Slots", "${machine.ramTotal} (${machine.ramPerfil})")
+                DetailLine("Módulos RAM", machine.ramModulos)
+                DetailLine("GPU", machine.gpu)
+                DetailLine("Discos", machine.discos)
+                DetailLine("Partições", machine.particoes)
+                DetailLine("SO / Build", "${machine.sistemaOperacional} (${machine.buildSo})")
+                DetailLine("Bateria", machine.bateria)
+                DetailLine("Uptime", machine.uptime)
 
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(

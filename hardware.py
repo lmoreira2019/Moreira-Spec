@@ -1908,6 +1908,47 @@ def gerar_payload_qrcode(specs: HardwareSpecs) -> str:
     else:
         discos_str = "N/A"
 
+    particoes_str = " | ".join(
+        f"{p.get('Dispositivo', '')} {p.get('Total', '')} ({p.get('Livre', '')} livre, {p.get('Percentual', 0):.0f}%)"
+        for p in specs.particoes[:3]
+    ) or "N/A"
+
+    gpu_str = " | ".join(
+        f"{g.get('Modelo', 'N/A')} ({g.get('VRAM Dedicada', 'N/A')})"
+        if g.get("VRAM Dedicada") not in (None, "", "N/A", "Compartilhada / N/A")
+        else g.get("Modelo", "N/A")
+        for g in specs.gpus[:2]
+    )
+
+    mb_fab = specs.placa_mae.get("Fabricante", "")
+    mb_mod = specs.placa_mae.get("Modelo", "N/A")
+    mb_str = f"{mb_fab} {mb_mod}".strip() if mb_fab and mb_fab != "Não disponível" and mb_fab.lower() not in mb_mod.lower() else mb_mod
+
+    bios_str = " | ".join(
+        x for x in (
+            specs.bios.get("Fabricante da BIOS", ""),
+            specs.bios.get("Versão da BIOS", ""),
+            specs.bios.get("Data de Lançamento", ""),
+        )
+        if x and x != "Não disponível"
+    ) or "N/A"
+
+    cores_freq = (
+        f"{specs.cpu.get('Núcleos Físicos', 'N/A')}N/{specs.cpu.get('Threads (Lógicos)', 'N/A')}T"
+        f" @ {specs.cpu.get('Frequência Máxima', 'N/A')}"
+    )
+
+    modulos_str = " | ".join(
+        f"{m.get('Capacidade', '')} {m.get('Tipo', '')} {m.get('Velocidade', '')} ({m.get('Slot', '')})"
+        for m in specs.ram_modulos[:4]
+    ) or "N/A"
+
+    batt = specs.equipamento.get("Bateria") or {}
+    if batt.get("Presente"):
+        bat_str = f"{batt.get('Nível', 'N/A')} ({batt.get('Saúde Estimada', 'N/A')})"
+    else:
+        bat_str = "Sem bateria (Desktop)"
+
     sugs = [
         f"[{s.get('prioridade', '')}] {s.get('titulo', '')}"
         for s in specs.sugestoes_upgrade
@@ -1915,7 +1956,7 @@ def gerar_payload_qrcode(specs: HardwareSpecs) -> str:
     ][:4]
 
     payload_dict: dict[str, Any] = {
-        "v": "2.0",
+        "v": "2.1",
         "dt": specs.coletado_em,
         "pc": specs.hostname,
         "tp": specs.equipamento.get("Tipo", "PC"),
@@ -1924,12 +1965,20 @@ def gerar_payload_qrcode(specs: HardwareSpecs) -> str:
         "us": specs.equipamento.get("Usuário Atual", "N/A"),
         "cpu": specs.cpu.get("Modelo", "N/A"),
         "gen": specs.cpu.get("Geração", "N/A"),
+        "cf": cores_freq,
+        "tmp": specs.cpu.get("Temperatura", "N/A"),
         "w11": specs.cpu.get("Compatível Windows 11", "N/A"),
+        "mb": mb_str,
+        "bio": bios_str,
         "ram": specs.ram.get("Total Instalado", "N/A"),
         "rp": specs.ram_perfil.get("Resumo Curto", "N/A"),
-        "gpu": " | ".join(g.get("Modelo", "N/A") for g in specs.gpus[:2]),
+        "rm": modulos_str,
+        "gpu": gpu_str,
         "dsk": discos_str,
+        "prt": particoes_str,
         "so": specs.sistema.get("Sistema Operacional", "Windows"),
+        "bld": specs.sistema.get("Versão / Build", "N/A"),
+        "bat": bat_str,
         "w10": 1 if (specs.suporte_so or {}).get("eh_win10") else 0,
         "up": specs.sistema.get("Tempo Ligado (Uptime)", "N/A"),
         "re": 1 if (specs.reinicializacao or {}).get("recomendado") else 0,

@@ -111,8 +111,10 @@ object ZipExporter {
         csvBuilder.append('\uFEFF')
         val headers = listOf(
             "Cliente", "Setor", "Computador", "Tipo", "Modelo_Equipamento", "Service_Tag",
-            "Usuario", "Sistema_Operacional", "Alerta_Win10", "Processador", "Geracao_CPU",
-            "Win11_Compativel", "RAM_Total", "Perfil_RAM", "GPU", "Discos_Saude",
+            "Usuario", "Sistema_Operacional", "Build_SO", "Alerta_Win10",
+            "Processador", "Geracao_CPU", "Nucleos_Frequencia", "Temperatura_CPU", "Win11_Compativel",
+            "Placa_Mae", "BIOS", "RAM_Total", "Perfil_RAM", "Modulos_RAM",
+            "GPU", "Discos_Saude", "Particoes", "Bateria",
             "Uptime", "Sugestao_Reiniciar", "Sugestoes_Upgrade", "Data_Leitura", "Foto"
         )
         csvBuilder.append(headers.joinToString(";") { csvCell(it) }).append("\r\n")
@@ -145,14 +147,22 @@ object ZipExporter {
                     m.serviceTag,
                     m.usuario,
                     m.sistemaOperacional,
+                    m.buildSo,
                     if (m.ehWin10) "SIM - Fim de Suporte" else "Não",
                     m.cpu,
                     m.geracaoCpu,
+                    m.nucleosFreq,
+                    m.temperaturaCpu,
                     m.compativelWin11,
+                    m.placaMae,
+                    m.bios,
                     m.ramTotal,
                     m.ramPerfil,
+                    m.ramModulos,
                     m.gpu,
                     m.discos,
+                    m.particoes,
+                    m.bateria,
                     m.uptime,
                     if (m.precisaReiniciar) "Recomendado Reiniciar" else "OK",
                     m.sugestoes.joinToString(" | ").ifEmpty { "Nenhum upgrade urgente" },
@@ -182,18 +192,21 @@ object ZipExporter {
                       <div class="card-head">
                         <div>
                           <h3>${htmlEsc(m.hostname)} <small>(${htmlEsc(m.tipoEquipamento)})</small></h3>
-                          <span class="meta">Cliente: <strong>${htmlEsc(m.cliente.ifEmpty { "-" })}</strong> &bull; Setor: <strong>${htmlEsc(m.setor.ifEmpty { "-" })}</strong> &bull; Lido em: ${htmlEsc(m.lidoEmCelular)}</span>
+                          <span class="meta">Cliente: <strong>${htmlEsc(m.cliente.ifEmpty { "-" })}</strong> &bull; Setor: <strong>${htmlEsc(m.setor.ifEmpty { "-" })}</strong> &bull; Usuário: <strong>${htmlEsc(m.usuario)}</strong> &bull; Lido em: ${htmlEsc(m.lidoEmCelular)}</span>
                         </div>
                         <div>$badges</div>
                       </div>
                       <div class="card-body">
                         <div class="info">
-                          <p><strong>Equipamento:</strong> ${htmlEsc(m.modeloEquipamento)} &bull; <strong>Serial:</strong> ${htmlEsc(m.serviceTag)}</p>
-                          <p><strong>CPU:</strong> ${htmlEsc(m.cpu)} (${htmlEsc(m.geracaoCpu)} | Win 11: ${htmlEsc(m.compativelWin11)})</p>
+                          <p><strong>Equipamento:</strong> ${htmlEsc(m.modeloEquipamento)} &bull; <strong>Serial:</strong> ${htmlEsc(m.serviceTag)} &bull; <strong>Bateria:</strong> ${htmlEsc(m.bateria)}</p>
+                          <p><strong>Placa-Mãe:</strong> ${htmlEsc(m.placaMae)} &bull; <strong>BIOS:</strong> ${htmlEsc(m.bios)}</p>
+                          <p><strong>CPU:</strong> ${htmlEsc(m.cpu)} (${htmlEsc(m.geracaoCpu)} | ${htmlEsc(m.nucleosFreq)} | Temp: ${htmlEsc(m.temperaturaCpu)} | Win 11: ${htmlEsc(m.compativelWin11)})</p>
                           <p><strong>RAM:</strong> ${htmlEsc(m.ramTotal)} (${htmlEsc(m.ramPerfil)})</p>
+                          <p><strong>Módulos RAM:</strong> ${htmlEsc(m.ramModulos)}</p>
                           <p><strong>GPU:</strong> ${htmlEsc(m.gpu)}</p>
-                          <p><strong>Armazenamento:</strong> ${htmlEsc(m.discos)}</p>
-                          <p><strong>Sistema:</strong> ${htmlEsc(m.sistemaOperacional)} &bull; <strong>Uptime:</strong> ${htmlEsc(m.uptime)}</p>
+                          <p><strong>Discos:</strong> ${htmlEsc(m.discos)}</p>
+                          <p><strong>Partições:</strong> ${htmlEsc(m.particoes)}</p>
+                          <p><strong>Sistema:</strong> ${htmlEsc(m.sistemaOperacional)} (${htmlEsc(m.buildSo)}) &bull; <strong>Uptime:</strong> ${htmlEsc(m.uptime)}</p>
                           $sugsHtml
                         </div>
                         $fotoHtml

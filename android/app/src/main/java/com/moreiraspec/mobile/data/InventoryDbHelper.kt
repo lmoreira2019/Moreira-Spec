@@ -27,12 +27,20 @@ class InventoryDbHelper(private val context: Context) :
                 usuario TEXT NOT NULL,
                 cpu TEXT NOT NULL,
                 geracao_cpu TEXT NOT NULL,
+                nucleos_freq TEXT NOT NULL DEFAULT 'N/A',
+                temperatura_cpu TEXT NOT NULL DEFAULT 'N/A',
                 compativel_win11 TEXT NOT NULL,
+                placa_mae TEXT NOT NULL DEFAULT 'N/A',
+                bios TEXT NOT NULL DEFAULT 'N/A',
                 ram_total TEXT NOT NULL,
                 ram_perfil TEXT NOT NULL,
+                ram_modulos TEXT NOT NULL DEFAULT 'N/A',
                 gpu TEXT NOT NULL,
                 discos TEXT NOT NULL,
+                particoes TEXT NOT NULL DEFAULT 'N/A',
                 sistema_operacional TEXT NOT NULL,
+                build_so TEXT NOT NULL DEFAULT 'N/A',
+                bateria TEXT NOT NULL DEFAULT 'N/A',
                 eh_win10 INTEGER NOT NULL DEFAULT 0,
                 uptime TEXT NOT NULL,
                 precisa_reiniciar INTEGER NOT NULL DEFAULT 0,
@@ -46,8 +54,21 @@ class InventoryDbHelper(private val context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_MACHINES")
-        onCreate(db)
+        if (oldVersion < 2) {
+            val newCols = listOf(
+                "nucleos_freq TEXT NOT NULL DEFAULT 'N/A'",
+                "temperatura_cpu TEXT NOT NULL DEFAULT 'N/A'",
+                "placa_mae TEXT NOT NULL DEFAULT 'N/A'",
+                "bios TEXT NOT NULL DEFAULT 'N/A'",
+                "ram_modulos TEXT NOT NULL DEFAULT 'N/A'",
+                "particoes TEXT NOT NULL DEFAULT 'N/A'",
+                "build_so TEXT NOT NULL DEFAULT 'N/A'",
+                "bateria TEXT NOT NULL DEFAULT 'N/A'",
+            )
+            newCols.forEach { colDef ->
+                runCatching { db.execSQL("ALTER TABLE $TABLE_MACHINES ADD COLUMN $colDef") }
+            }
+        }
     }
 
     fun getLastClient(): String = prefs.getString("last_client", "") ?: ""
@@ -67,12 +88,20 @@ class InventoryDbHelper(private val context: Context) :
             put("usuario", machine.usuario)
             put("cpu", machine.cpu)
             put("geracao_cpu", machine.geracaoCpu)
+            put("nucleos_freq", machine.nucleosFreq)
+            put("temperatura_cpu", machine.temperaturaCpu)
             put("compativel_win11", machine.compativelWin11)
+            put("placa_mae", machine.placaMae)
+            put("bios", machine.bios)
             put("ram_total", machine.ramTotal)
             put("ram_perfil", machine.ramPerfil)
+            put("ram_modulos", machine.ramModulos)
             put("gpu", machine.gpu)
             put("discos", machine.discos)
+            put("particoes", machine.particoes)
             put("sistema_operacional", machine.sistemaOperacional)
+            put("build_so", machine.buildSo)
+            put("bateria", machine.bateria)
             put("eh_win10", if (machine.ehWin10) 1 else 0)
             put("uptime", machine.uptime)
             put("precisa_reiniciar", if (machine.precisaReiniciar) 1 else 0)
@@ -90,10 +119,13 @@ class InventoryDbHelper(private val context: Context) :
             "SELECT * FROM $TABLE_MACHINES ORDER BY id DESC",
             null
         ).use { cursor ->
+            fun strCol(name: String, fallback: String = "N/A"): String {
+                val idx = cursor.getColumnIndex(name)
+                return if (idx >= 0 && !cursor.isNull(idx)) cursor.getString(idx) else fallback
+            }
+
             while (cursor.moveToNext()) {
-                val sugArr = runCatching {
-                    JSONArray(cursor.getString(cursor.getColumnIndexOrThrow("sugestoes_json")))
-                }.getOrNull()
+                val sugArr = runCatching { JSONArray(strCol("sugestoes_json", "[]")) }.getOrNull()
                 val sugs = mutableListOf<String>()
                 if (sugArr != null) {
                     for (i in 0 until sugArr.length()) {
@@ -103,28 +135,38 @@ class InventoryDbHelper(private val context: Context) :
                 list.add(
                     ScannedMachine(
                         id = cursor.getLong(cursor.getColumnIndexOrThrow("id")),
-                        cliente = cursor.getString(cursor.getColumnIndexOrThrow("cliente")),
-                        setor = cursor.getString(cursor.getColumnIndexOrThrow("setor")),
-                        hostname = cursor.getString(cursor.getColumnIndexOrThrow("hostname")),
-                        tipoEquipamento = cursor.getString(cursor.getColumnIndexOrThrow("tipo_equipamento")),
-                        modeloEquipamento = cursor.getString(cursor.getColumnIndexOrThrow("modelo_equipamento")),
-                        serviceTag = cursor.getString(cursor.getColumnIndexOrThrow("service_tag")),
-                        usuario = cursor.getString(cursor.getColumnIndexOrThrow("usuario")),
-                        cpu = cursor.getString(cursor.getColumnIndexOrThrow("cpu")),
-                        geracaoCpu = cursor.getString(cursor.getColumnIndexOrThrow("geracao_cpu")),
-                        compativelWin11 = cursor.getString(cursor.getColumnIndexOrThrow("compativel_win11")),
-                        ramTotal = cursor.getString(cursor.getColumnIndexOrThrow("ram_total")),
-                        ramPerfil = cursor.getString(cursor.getColumnIndexOrThrow("ram_perfil")),
-                        gpu = cursor.getString(cursor.getColumnIndexOrThrow("gpu")),
-                        discos = cursor.getString(cursor.getColumnIndexOrThrow("discos")),
-                        sistemaOperacional = cursor.getString(cursor.getColumnIndexOrThrow("sistema_operacional")),
+                        cliente = strCol("cliente", ""),
+                        setor = strCol("setor", ""),
+                        hostname = strCol("hostname"),
+                        tipoEquipamento = strCol("tipo_equipamento"),
+                        modeloEquipamento = strCol("modelo_equipamento"),
+                        serviceTag = strCol("service_tag"),
+                        usuario = strCol("usuario"),
+                        cpu = strCol("cpu"),
+                        geracaoCpu = strCol("geracao_cpu"),
+                        nucleosFreq = strCol("nucleos_freq"),
+                        temperaturaCpu = strCol("temperatura_cpu"),
+                        compativelWin11 = strCol("compativel_win11"),
+                        placaMae = strCol("placa_mae"),
+                        bios = strCol("bios"),
+                        ramTotal = strCol("ram_total"),
+                        ramPerfil = strCol("ram_perfil"),
+                        ramModulos = strCol("ram_modulos"),
+                        gpu = strCol("gpu"),
+                        discos = strCol("discos"),
+                        particoes = strCol("particoes"),
+                        sistemaOperacional = strCol("sistema_operacional"),
+                        buildSo = strCol("build_so"),
+                        bateria = strCol("bateria"),
                         ehWin10 = cursor.getInt(cursor.getColumnIndexOrThrow("eh_win10")) == 1,
-                        uptime = cursor.getString(cursor.getColumnIndexOrThrow("uptime")),
+                        uptime = strCol("uptime"),
                         precisaReiniciar = cursor.getInt(cursor.getColumnIndexOrThrow("precisa_reiniciar")) == 1,
                         sugestoes = sugs,
-                        coletadoEmPc = cursor.getString(cursor.getColumnIndexOrThrow("coletado_em_pc")),
-                        lidoEmCelular = cursor.getString(cursor.getColumnIndexOrThrow("lido_em_celular")),
-                        fotoPath = cursor.getString(cursor.getColumnIndexOrThrow("foto_path")),
+                        coletadoEmPc = strCol("coletado_em_pc", ""),
+                        lidoEmCelular = strCol("lido_em_celular", ""),
+                        fotoPath = cursor.getColumnIndex("foto_path").let { i ->
+                            if (i >= 0 && !cursor.isNull(i)) cursor.getString(i) else null
+                        },
                     )
                 )
             }
@@ -133,9 +175,7 @@ class InventoryDbHelper(private val context: Context) :
     }
 
     fun deleteMachine(machine: ScannedMachine) {
-        machine.fotoPath?.let { path ->
-            runCatching { File(path).delete() }
-        }
+        machine.fotoPath?.let { path -> runCatching { File(path).delete() } }
         writableDatabase.delete(TABLE_MACHINES, "id = ?", arrayOf(machine.id.toString()))
     }
 
@@ -148,7 +188,7 @@ class InventoryDbHelper(private val context: Context) :
 
     companion object {
         private const val DB_NAME = "moreiraspec_mobile.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val TABLE_MACHINES = "scanned_machines"
     }
 }
