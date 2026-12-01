@@ -127,7 +127,7 @@ O projeto já inclui o script automatizado `build.bat` configurado com **PyInsta
 
 Desenvolvido por **Lucas Ramos Moreira**
 
-- WhatsApp (Contato / Suporte): [(31) 99496-1568](https://wa.me/5531994961568)
+
 - GitHub: [https://github.com/lmoreira2019](https://github.com/lmoreira2019)
 - Repositório: [https://github.com/lmoreira2019/Moreira-Spec](https://github.com/lmoreira2019/Moreira-Spec)
 
