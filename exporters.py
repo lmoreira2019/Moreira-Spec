@@ -44,11 +44,15 @@ def sanitize_excel_value(value: Any) -> str:
 
 
 def default_excel_filename(hostname: str) -> str:
-    return f"MoreiraSpec_{sanitize_filename(hostname)}.xlsx"
+    return f"RamajuSpec_{sanitize_filename(hostname)}.xlsx"
 
 
 def default_txt_filename(hostname: str) -> str:
-    return f"MoreiraSpec_{sanitize_filename(hostname)}.txt"
+    return f"RamajuSpec_{sanitize_filename(hostname)}.txt"
+
+
+def default_csv_filename(hostname: str) -> str:
+    return f"RamajuSpec_{sanitize_filename(hostname)}.csv"
 
 
 def _atomic_save_workbook(wb: Any, dest_path: str) -> None:
@@ -634,4 +638,22 @@ def exportar_txt_relatorio(
     """Salva o relatório em texto (.txt) atomicamente em UTF-8."""
     conteudo = gerar_texto_relatorio(specs, inventario_meta)
     _atomic_write_txt(caminho_arquivo, conteudo)
+    return caminho_arquivo
+
+
+def exportar_csv_maquina(
+    specs: HardwareSpecs,
+    caminho_arquivo: str,
+    inventario_meta: dict[str, str] | None = None,
+) -> str:
+    """Exporta um resumo estruturado em CSV (UTF-8 BOM, separador ';') para a máquina."""
+    import csv
+    import io
+
+    row = build_consolidated_record(specs, inventario_meta)
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";", lineterminator="\n")
+    writer.writerow(list(row.keys()))
+    writer.writerow([sanitize_excel_value(v) for v in row.values()])
+    _atomic_write_txt(caminho_arquivo, "\ufeff" + buf.getvalue())
     return caminho_arquivo

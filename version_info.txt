@@ -1,9 +1,9 @@
 # UTF-8
-# Metadados PE do Windows para MoreiraSpec.exe (reduz falsos positivos heuristicos)
+# Metadados PE do Windows para RamajuSpec.exe
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 1, 0, 0),
-    prodvers=(2, 1, 0, 0),
+    filevers=(3, 0, 0, 0),
+    prodvers=(3, 0, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -17,14 +17,14 @@ VSVersionInfo(
         StringTable(
           u'041604B0',
           [
-            StringStruct(u'CompanyName', u'Lucas Ramos Moreira'),
-            StringStruct(u'FileDescription', u'Moreira Spec - Diagnóstico de Hardware para Windows'),
-            StringStruct(u'FileVersion', u'2.1.0.0'),
-            StringStruct(u'InternalName', u'MoreiraSpec'),
-            StringStruct(u'LegalCopyright', u'Copyright (c) 2026 Lucas Ramos Moreira (Licença MIT)'),
-            StringStruct(u'OriginalFilename', u'MoreiraSpec.exe'),
-            StringStruct(u'ProductName', u'Moreira Spec'),
-            StringStruct(u'ProductVersion', u'2.1.0')
+            StringStruct(u'CompanyName', u'Ramaju Sistemas'),
+            StringStruct(u'FileDescription', u'Ramaju Spec - Diagnóstico, Monitoramento e Inventário de Hardware'),
+            StringStruct(u'FileVersion', u'3.0.0.0'),
+            StringStruct(u'InternalName', u'RamajuSpec'),
+            StringStruct(u'LegalCopyright', u'Copyright (c) 2026 Ramaju Sistemas'),
+            StringStruct(u'OriginalFilename', u'RamajuSpec.exe'),
+            StringStruct(u'ProductName', u'Ramaju Spec'),
+            StringStruct(u'ProductVersion', u'3.0.0')
           ]
         )
       ]

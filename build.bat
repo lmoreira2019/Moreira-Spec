@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal EnableDelayedExpansion
 
 echo ========================================================
-echo      MOREIRA SPEC - Build do Executavel Portatil
+echo      RAMAJU SPEC - Build do Executavel Portatil
 echo ========================================================
 echo.
 
@@ -51,18 +51,19 @@ if %errorlevel% neq 0 (
 )
 
 echo.
-echo [3/3] Compilando MoreiraSpec.exe (executavel unico portatil)...
+echo [3/3] Compilando RamajuSpec.exe (executavel unico portatil)...
 %PYTHON_EXE% -m PyInstaller ^
     --noconfirm ^
     --clean ^
     --noupx ^
     --onefile ^
     --noconsole ^
-    --name "MoreiraSpec" ^
+    --name "RamajuSpec" ^
     --icon=icon.ico ^
     --version-file=version_info.txt ^
     --add-data "icon.ico;." ^
     --add-data "logo.png;." ^
+    --add-data "assets\ramaju_emblem.png;assets" ^
     --add-data "docs\manual.html;docs" ^
     --collect-all customtkinter ^
     --hidden-import=openpyxl ^

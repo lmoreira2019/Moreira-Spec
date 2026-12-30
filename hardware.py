@@ -729,6 +729,13 @@ def get_live_metrics(
         metrics["uptime"] = uptime_str
         metrics["uptime_seconds"] = uptime_secs
 
+    try:
+        io = psutil.disk_io_counters()
+        if io:
+            metrics["disk_io_bytes"] = int(io.read_bytes) + int(io.write_bytes)
+    except Exception:
+        pass
+
     return metrics
 
 
@@ -1869,7 +1876,7 @@ def formatar_resumo_whatsapp(specs: HardwareSpecs) -> str:
     so_linha = f"{so_nome} ({so_arch})" if so_arch and so_arch not in so_nome else so_nome
 
     linhas = [
-        "*MOREIRA SPEC - Resumo da Máquina*",
+        "*RAMAJU SPEC - Resumo da Máquina*",
         "",
         f"*Equipamento:* {eq_linha}",
         f"*Processador:* {cpu_linha}",
@@ -2003,3 +2010,65 @@ def decodificar_payload_qrcode(qr_text: str) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Conteúdo do QR Code inválido.")
     return data
+
+
+def collect_drivers_summary(limit: int = 120) -> list[dict[str, str]]:
+    """Coleta drivers assinados do Windows via Win32_PnPSignedDriver."""
+    drivers: list[dict[str, str]] = []
+    if platform.system() != "Windows":
+        return drivers
+    try:
+        import wmi  # type: ignore
+    except Exception:
+        return drivers
+    coinit = False
+    try:
+        if HAS_PYTHONCOM:
+            pythoncom.CoInitialize()
+            coinit = True
+        conn = wmi.WMI()
+        for drv in conn.Win32_PnPSignedDriver():
+            name = _clean_str(getattr(drv, "DeviceName", None), "")
+            if not name:
+                continue
+            drivers.append({
+                "Dispositivo": name,
+                "Classe": _clean_str(getattr(drv, "DeviceClass", None), "Sistema"),
+                "Fabricante": _clean_str(getattr(drv, "Manufacturer", None), "Não informado"),
+                "Versão": _clean_str(getattr(drv, "DriverVersion", None), "N/D"),
+                "Data": _format_wmi_date(getattr(drv, "DriverDate", None)),
+            })
+            if len(drivers) >= limit:
+                break
+    except Exception:
+        pass
+    finally:
+        if coinit:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+    return drivers
+
+
+def collect_top_processes(limit: int = 25) -> list[dict[str, Any]]:
+    """Coleta os principais processos em execução ordenados por uso de memória."""
+    procs: list[dict[str, Any]] = []
+    try:
+        for p in psutil.process_iter(["pid", "name", "cpu_percent", "memory_info", "status"]):
+            try:
+                info = p.info
+                mem_mb = (info["memory_info"].rss / (1024 * 1024)) if info.get("memory_info") else 0.0
+                procs.append({
+                    "pid": info.get("pid", 0),
+                    "nome": info.get("name") or "Processo",
+                    "cpu": round(float(info.get("cpu_percent") or 0.0), 1),
+                    "ram_mb": round(mem_mb, 1),
+                    "status": str(info.get("status") or "running"),
+                })
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                continue
+        procs.sort(key=lambda x: (x["ram_mb"], x["cpu"]), reverse=True)
+    except Exception:
+        pass
+    return procs[:limit]

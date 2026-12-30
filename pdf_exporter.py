@@ -16,15 +16,15 @@ from typing import Sequence
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
-from config import APP_AUTHOR, APP_NAME, APP_VERSION
+from config import APP_AUTHOR, APP_COMPANY, APP_NAME, APP_SUBTITLE, APP_VERSION
 from hardware import HardwareSpecs
 
 
-# Cores do tema padrão Moreira Spec (RGB)
-COLOR_NAVY = (15, 23, 42)        # #0F172A
+# Cores do tema oficial Ramaju Spec (RGB)
+COLOR_NAVY = (16, 24, 39)        # #101827
 COLOR_SLATE = (30, 41, 59)       # #1E293B
 COLOR_CYAN = (56, 189, 248)      # #38BDF8
-COLOR_PURPLE = (139, 92, 246)    # #8B5CF6
+COLOR_PURPLE = (34, 211, 238)    # #22D3EE (Ciano secundário Ramaju)
 COLOR_TEXT_DARK = (15, 23, 42)   # #0F172A
 COLOR_TEXT_MUTED = (100, 116, 139)  # #64748B
 COLOR_ROW_ALT = (241, 245, 249)  # #F1F5F9
@@ -54,11 +54,11 @@ def _resource_path(relative_path: str) -> str:
 
 
 def default_pdf_filename(hostname: str) -> str:
-    """Sugere o nome padrão MoreiraSpec_[NomeDoPC].pdf."""
-    return f"MoreiraSpec_{sanitize_filename(hostname)}.pdf"
+    """Sugere o nome padrão RamajuSpec_[NomeDoPC].pdf."""
+    return f"RamajuSpec_{sanitize_filename(hostname)}.pdf"
 
 
-class MoreiraSpecPDF(FPDF):
+class RamajuSpecPDF(FPDF):
     """Classe FPDF personalizada com cabeçalho estilizado, rodapé e fontes Unicode."""
 
     def __init__(self, hostname: str, generated_at: str) -> None:
@@ -113,31 +113,33 @@ class MoreiraSpecPDF(FPDF):
             self.set_fill_color(*COLOR_PURPLE)
             self.rect(0, 38, 210, 1.8, "F")
 
-            # Logo oficial no canto esquerdo do cabeçalho (se disponível)
+            # Logo oficial Ramaju no canto esquerdo do cabeçalho (se disponível)
             text_x = 14
-            logo_file = _resource_path("logo.png")
+            logo_file = _resource_path("assets/ramaju_emblem.png")
+            if not os.path.isfile(logo_file):
+                logo_file = _resource_path("logo.png")
             if os.path.isfile(logo_file):
                 try:
-                    self.image(logo_file, x=14, y=6, w=26, h=26)
-                    text_x = 44
+                    self.image(logo_file, x=14, y=6, w=25, h=25)
+                    text_x = 43
                 except Exception:
                     text_x = 14
 
-            # Título MOREIRA SPEC
+            # Título RAMAJU SPEC
             self.set_xy(text_x, 7)
             self.set_text_color(*COLOR_CYAN)
             self.set_font(self.font_family_name, "B", 22)
             self.cell(
-                0, 10, self.safe_text("MOREIRA SPEC"),
+                0, 10, self.safe_text("RAMAJU SPEC"),
                 new_x=XPos.LMARGIN, new_y=YPos.NEXT,
             )
 
             # Subtítulo
             self.set_x(text_x)
             self.set_text_color(241, 245, 249)
-            self.set_font(self.font_family_name, "", 10.5)
+            self.set_font(self.font_family_name, "", 10)
             self.cell(
-                0, 6, self.safe_text("Relatório de Especificações de Hardware"),
+                0, 6, self.safe_text(f"{APP_COMPANY}  |  {APP_SUBTITLE}"),
                 new_x=XPos.LMARGIN, new_y=YPos.NEXT,
             )
 
@@ -159,7 +161,7 @@ class MoreiraSpecPDF(FPDF):
             self.set_xy(14, 3.2)
             self.set_text_color(*COLOR_CYAN)
             self.set_font(self.font_family_name, "B", 10)
-            self.cell(90, 6.5, self.safe_text("MOREIRA SPEC"))
+            self.cell(90, 6.5, self.safe_text("RAMAJU SPEC"))
             self.set_text_color(203, 213, 225)
             self.set_font(self.font_family_name, "", 8.5)
             self.cell(
@@ -176,7 +178,7 @@ class MoreiraSpecPDF(FPDF):
         self.line(14, self.get_y() - 1, 196, self.get_y() - 1)
         self.set_text_color(*COLOR_TEXT_MUTED)
         self.set_font(self.font_family_name, "", 7.8)
-        creditos = f"Gerado por {APP_NAME} v{APP_VERSION} | Criado por {APP_AUTHOR}"
+        creditos = f"Gerado por {APP_NAME} v{APP_VERSION} | {APP_COMPANY} ({APP_AUTHOR})"
         self.cell(154, 7, self.safe_text(creditos))
         self.cell(
             0, 7,
@@ -331,14 +333,42 @@ class MoreiraSpecPDF(FPDF):
 
 
 def exportar_relatorio_pdf(specs: HardwareSpecs, caminho_arquivo: str) -> str:
-    """Gera e salva o relatório PDF completo do Moreira Spec no caminho especificado."""
+    """Gera e salva o relatório PDF completo do Ramaju Spec no caminho especificado."""
+    from diagnostics import run_guided_diagnostics
+
     gerado_em = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-    pdf = MoreiraSpecPDF(hostname=specs.hostname or "PC", generated_at=gerado_em)
+    pdf = RamajuSpecPDF(hostname=specs.hostname or "PC", generated_at=gerado_em)
     pdf.alias_nb_pages()
     pdf.add_page()
 
-    # 1. Resumo Geral & Equipamento
-    pdf.add_section_title("1. Resumo e Identificação do Equipamento")
+    # 1. Resumo Executivo & Diagnóstico
+    findings = run_guided_diagnostics(specs)
+    crit_count = sum(1 for f in findings if f.status == "Crítico")
+    warn_count = sum(1 for f in findings if f.status == "Atenção")
+    ok_count = sum(1 for f in findings if f.status == "Normal")
+    pdf.add_section_title("1. Resumo Executivo e Indicadores")
+    exec_rows = [
+        ("Equipamento", f"{specs.equipamento.get('Fabricante', '')} {specs.equipamento.get('Modelo', '')}".strip() or specs.hostname),
+        ("Uso Atual (CPU / RAM)", f"CPU {specs.cpu.get('Uso Atual', 'N/A')} | RAM {specs.ram.get('Percentual', 'N/A')}%"),
+        ("Resultado do Diagnóstico", f"{crit_count} Crítico(s) | {warn_count} Atenção | {ok_count} Normal"),
+        ("Sistema Operacional", str(specs.sistema.get("Sistema Operacional", "Windows"))),
+    ]
+    pdf.add_kv_table(exec_rows)
+
+    diag_rows = [
+        [f.componente, f.status, f.descricao, f.recomendacao]
+        for f in findings
+    ]
+    if diag_rows:
+        pdf.add_data_table(
+            ["Componente", "Status", "Descrição", "Recomendação"],
+            diag_rows,
+            [36, 26, 56, 64],
+            subtitle="Achados e Recomendações Técnicas",
+        )
+
+    # 2. Resumo Geral & Equipamento
+    pdf.add_section_title("2. Identificação do Equipamento")
     eq = specs.equipamento
     resumo_rows = list(specs.resumo.items())
     if eq.get("Número de Série (Service Tag)") and eq.get("Número de Série (Service Tag)") != "Não disponível":
